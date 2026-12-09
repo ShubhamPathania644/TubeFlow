@@ -77,11 +77,21 @@ if (!existsSync(mainJs)) {
   process.exit(1);
 }
 
-// Chrome executes `path` directly with a minimal environment, so pin the absolute Node binary.
-writeFileSync(launcher, `#!/bin/sh\nexec "${process.execPath}" "${mainJs}" "$@"\n`);
+/**
+ * Chrome executes `path` directly with a minimal environment, so pin an absolute Node binary.
+ * Prefer Homebrew's version-independent opt/ symlink over the versioned Cellar path,
+ * so a `brew upgrade node` doesn't break the launcher.
+ */
+function stableNodePath(): string {
+  const m = /^(.*)\/Cellar\/([^/]+)\/[^/]+\/bin\/node$/.exec(process.execPath);
+  const opt = m ? `${m[1]}/opt/${m[2]}/bin/node` : null;
+  return opt && existsSync(opt) ? opt : process.execPath;
+}
+const node = stableNodePath();
+writeFileSync(launcher, `#!/bin/sh\nexec "${node}" "${mainJs}" "$@"\n`);
 chmodSync(launcher, 0o755);
 console.log(`Launcher:  ${launcher}`);
-console.log(`  runs:    ${process.execPath} ${mainJs}`);
+console.log(`  runs:    ${node} ${mainJs}`);
 
 const manifest = {
   name: HOST_NAME,
