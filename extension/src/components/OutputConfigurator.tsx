@@ -62,7 +62,7 @@ export function OutputConfigurator({
           : OUTPUT_TYPES.find((t) => t.value === value.type)?.hint;
   const audioHint =
     value.audioBitrate === 'original'
-      ? `${srcAudio ?? 'The source audio stream'}, saved without re-encoding (${audioExt(source)}). Best quality.`
+      ? `${srcAudio ?? 'The source audio stream'}, saved without re-encoding (${audioExt(source)}). ${audioExt(source) === '.m4a' ? 'Plays on most devices.' : 'Car stereos and many older players can’t play this; choose 320 for MP3.'}`
       : value.audioBitrate === null
         ? 'Mixed'
         : `Constant-bitrate MP3${srcAudio ? ` from ${srcAudio}` : ''}. Level adjusted so nothing clips.`;
