@@ -81,6 +81,11 @@ describe('native messaging host', () => {
         expect(p.durationSec).toBeGreaterThan(0);
         expect(p.videoHeights.length).toBeGreaterThan(0);
         expect(p.hasAudio).toBe(true);
+        // The streams a best-quality download gets, as yt-dlp selects them.
+        expect(p.source.video?.height).toBe(Math.max(...p.videoHeights));
+        expect(p.source.video?.codec).toBeTruthy();
+        expect(p.source.audio?.codec).toMatch(/opus|mp4a/);
+        expect(p.source.audio?.kbps).toBeGreaterThan(0);
       }
     },
     120_000,

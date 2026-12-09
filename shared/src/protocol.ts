@@ -17,7 +17,7 @@ export const OutputSettingsSchema = z
   .object({
     type: z.enum(['mp4', 'mp3', 'original']),
     videoQuality: z.enum(['360p', '480p', '720p', '1080p', 'best']),
-    audioBitrate: z.union([z.literal(128), z.literal(192), z.literal(256), z.literal(320)]),
+    audioBitrate: z.union([z.literal(128), z.literal(192), z.literal(256), z.literal(320), z.literal('original')]),
   })
   .strict();
 
@@ -129,6 +129,11 @@ export const ProbeResultSchema = z.discriminatedUnion('kind', [
     hasAudio: z.boolean(),
     /** Best-effort size estimates in bytes, keyed by height ('audio' for audio-only), when the source reports them. */
     sizeEstimates: z.record(z.string(), z.number()),
+    /** The streams picked at best quality (what "Original" saves), as the source reports them. */
+    source: z.object({
+      video: z.object({ width: z.number().nullable(), height: z.number().nullable(), codec: z.string().nullable(), fps: z.number().nullable() }).nullable(),
+      audio: z.object({ codec: z.string().nullable(), kbps: z.number().nullable(), sampleRate: z.number().nullable() }).nullable(),
+    }),
   }),
   z.object({
     kind: z.literal('playlist'),

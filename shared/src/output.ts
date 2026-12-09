@@ -6,17 +6,26 @@
 export type OutputType = 'mp4' | 'mp3' | 'original';
 export type VideoQuality = '360p' | '480p' | '720p' | '1080p' | 'best';
 export type AudioBitrate = 128 | 192 | 256 | 320;
+/** 'original' = the source audio stream saved as-is (no re-encoding), e.g. Opus → .opus, AAC → .m4a. */
+export type AudioQuality = AudioBitrate | 'original';
 
 export interface OutputSettings {
+  /** 'mp3' is the "Audio" format; with audioBitrate 'original' it keeps the source codec instead of MP3. */
   type: OutputType;
   videoQuality: VideoQuality;
-  audioBitrate: AudioBitrate;
+  audioBitrate: AudioQuality;
+}
+
+/** The streams yt-dlp would pick at best quality, as reported by the source. Any field may be unknown. */
+export interface SourceInfo {
+  video: { width: number | null; height: number | null; codec: string | null; fps: number | null } | null;
+  audio: { codec: string | null; kbps: number | null; sampleRate: number | null } | null;
 }
 
 export const OUTPUT_TYPES: { value: OutputType; label: string; hint: string }[] = [
   { value: 'mp4', label: 'Video', hint: 'MP4 (H.264/AAC where available)' },
-  { value: 'mp3', label: 'Audio', hint: 'MP3, converted with FFmpeg' },
-  { value: 'original', label: 'Original', hint: 'Source format, no re-encoding' },
+  { value: 'mp3', label: 'Audio', hint: 'Audio only' },
+  { value: 'original', label: 'Original', hint: 'Source video and audio, no re-encoding (usually WebM)' },
 ];
 
 export const VIDEO_TIERS: { value: Exclude<VideoQuality, 'best'>; height: number }[] = [
@@ -27,6 +36,8 @@ export const VIDEO_TIERS: { value: Exclude<VideoQuality, 'best'>; height: number
 ];
 
 export const AUDIO_BITRATES: AudioBitrate[] = [128, 192, 256, 320];
+export const AUDIO_QUALITIES: AudioQuality[] = [...AUDIO_BITRATES, 'original'];
+export const isOriginalAudio = (o: Pick<OutputSettings, 'type' | 'audioBitrate'>) => o.type === 'mp3' && o.audioBitrate === 'original';
 
 export const DEFAULT_OUTPUT: OutputSettings = { type: 'mp4', videoQuality: '1080p', audioBitrate: 192 };
 
@@ -91,15 +102,54 @@ export function estimateSize(
   output: OutputSettings,
   info: StreamInfo & { durationSec: number | null; sizeEstimates?: Record<string, number> | null },
 ): number | null {
-  if (output.type === 'mp3') return info.durationSec ? Math.round((info.durationSec * output.audioBitrate * 1000) / 8) : null;
+  if (output.type === 'mp3') {
+    if (output.audioBitrate === 'original') return info.sizeEstimates?.audio ?? null;
+    return info.durationSec ? Math.round((info.durationSec * output.audioBitrate * 1000) / 8) : null;
+  }
   const h = resolvedHeight(output.videoQuality, info);
   const video = h !== null ? info.sizeEstimates?.[String(h)] : undefined;
   if (!video) return null;
   return video + (info.sizeEstimates?.audio ?? 0);
 }
 
-export function describeOutput(o: OutputSettings): string {
-  if (o.type === 'mp3') return `MP3 · ${o.audioBitrate} kbps`;
+export function describeOutput(o: OutputSettings, source?: SourceInfo | null): string {
+  if (o.type === 'mp3') {
+    if (o.audioBitrate !== 'original') return `MP3 · ${o.audioBitrate} kbps`;
+    const c = codecName(source?.audio?.codec);
+    return c ? `Original audio · ${c}` : 'Original audio';
+  }
   const q = o.videoQuality === 'best' ? 'Best' : o.videoQuality;
   return `${o.type === 'mp4' ? 'MP4' : 'Original'} · ${q}`;
+}
+
+const CODEC_NAMES: [RegExp, string][] = [
+  [/^avc1|^h264/i, 'H.264'],
+  [/^vp0?9/i, 'VP9'],
+  [/^av01/i, 'AV1'],
+  [/^hev1|^hvc1|^h265/i, 'HEVC'],
+  [/^opus/i, 'Opus'],
+  [/^mp4a|^aac/i, 'AAC'],
+  [/^vorbis/i, 'Vorbis'],
+  [/^mp3/i, 'MP3'],
+];
+/** Friendly codec name from a yt-dlp codec string ("avc1.640028" → "H.264"). */
+export function codecName(codec: string | null | undefined): string | null {
+  if (!codec || codec === 'none') return null;
+  return CODEC_NAMES.find(([re]) => re.test(codec))?.[1] ?? codec.split('.')[0]!;
+}
+
+/** "3840×2160 (4K) · VP9 · 60 fps" */
+export function describeSourceVideo(v: SourceInfo['video']): string | null {
+  if (!v) return null;
+  const size = v.width && v.height ? `${v.width}×${v.height}` : v.height ? `${v.height}p` : null;
+  const k = v.width && v.width >= 3800 ? ' (4K)' : v.width && v.width >= 2500 ? ' (1440p)' : '';
+  const parts = [size ? size + k : null, codecName(v.codec), v.fps && v.fps > 30 ? `${Math.round(v.fps)} fps` : null].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
+}
+
+/** "Opus · 137 kbps · 48 kHz" */
+export function describeSourceAudio(a: SourceInfo['audio']): string | null {
+  if (!a) return null;
+  const parts = [codecName(a.codec), a.kbps ? `${Math.round(a.kbps)} kbps` : null, a.sampleRate ? `${+(a.sampleRate / 1000).toFixed(1)} kHz` : null].filter(Boolean);
+  return parts.length ? parts.join(' · ') : null;
 }

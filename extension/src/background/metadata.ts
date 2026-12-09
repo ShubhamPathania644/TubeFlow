@@ -66,7 +66,7 @@ export class MetadataWorker {
     const wantsHelper = this.helperUsable();
     const candidates = items
       .filter((i) => !this.inFlight.has(i.id))
-      .filter((i) => i.status === 'loading' || (wantsHelper && i.status === 'ready' && i.metaSource !== 'helper' && this.helper.status.state === 'connected'))
+      .filter((i) => i.status === 'loading' || (wantsHelper && i.status === 'ready' && (i.metaSource !== 'helper' || !i.source) && this.helper.status.state === 'connected'))
       .sort((a, b) => a.addedAt - b.addedAt);
     for (const item of candidates) {
       if (this.inFlight.size >= CONCURRENCY) break;
@@ -120,6 +120,7 @@ export class MetadataWorker {
             videoHeights: p.videoHeights,
             hasAudio: p.hasAudio,
             sizeEstimates: p.sizeEstimates,
+            source: p.source,
             metaSource: 'helper',
             output: normalizeOutput(i.output, info),
             ...(p.isLive

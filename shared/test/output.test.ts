@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateSize, normalizeOutput, supportedQualities, supportedTypes } from '../src/output.ts';
+import { codecName, describeOutput, describeSourceAudio, describeSourceVideo, estimateSize, normalizeOutput, supportedQualities, supportedTypes } from '../src/output.ts';
 import { extractUrls, parseMediaUrl } from '../src/urls.ts';
 
 describe('supported options', () => {
@@ -47,5 +47,28 @@ describe('extractUrls / playlist hints', () => {
   it('keeps the playlist id of a watch URL, but not for auto-mixes', () => {
     expect(parseMediaUrl('https://www.youtube.com/watch?v=jNQXAC9IVRw&list=PLabc123')).toMatchObject({ playlistId: 'PLabc123' });
     expect(parseMediaUrl('https://www.youtube.com/watch?v=jNQXAC9IVRw&list=RDjNQXAC9IVRw')).not.toHaveProperty('playlistId');
+  });
+});
+
+describe('source quality', () => {
+  it('names codecs and describes the source streams', () => {
+    expect(codecName('av01.0.12M.08')).toBe('AV1');
+    expect(codecName('avc1.640028')).toBe('H.264');
+    expect(codecName('vp09.00.51.08')).toBe('VP9');
+    expect(codecName('opus')).toBe('Opus');
+    expect(codecName('mp4a.40.2')).toBe('AAC');
+    expect(codecName('none')).toBeNull();
+    expect(describeSourceVideo({ width: 3840, height: 1660, codec: 'av01.0.12M.08', fps: 24 })).toBe('3840×1660 (4K) · AV1');
+    expect(describeSourceVideo({ width: 1920, height: 1080, codec: 'vp9', fps: 60 })).toBe('1920×1080 · VP9 · 60 fps');
+    expect(describeSourceAudio({ codec: 'opus', kbps: 137.172, sampleRate: 48000 })).toBe('Opus · 137 kbps · 48 kHz');
+    expect(describeSourceAudio({ codec: 'mp4a.40.2', kbps: null, sampleRate: 44100 })).toBe('AAC · 44.1 kHz');
+    expect(describeSourceAudio(null)).toBeNull();
+  });
+  it('labels and sizes original audio from what the source reports', () => {
+    const o = { type: 'mp3', videoQuality: 'best', audioBitrate: 'original' } as const;
+    expect(describeOutput(o, { video: null, audio: { codec: 'opus', kbps: 137, sampleRate: 48000 } })).toBe('Original audio · Opus');
+    expect(describeOutput(o)).toBe('Original audio');
+    expect(estimateSize(o, { videoHeights: [360], hasAudio: true, durationSec: 200, sizeEstimates: { audio: 3_382_007 } })).toBe(3_382_007);
+    expect(estimateSize(o, { videoHeights: [360], hasAudio: true, durationSec: 200, sizeEstimates: {} })).toBeNull();
   });
 });

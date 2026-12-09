@@ -28,7 +28,14 @@ that the extension talks to over Chrome Native Messaging.
   Batch cards show total / completed / processing / failed / remaining from real states.
 - Queue and settings persist across browser restarts. Light, dark or system theme.
 - **Downloads** run in the helper: MP4 (H.264 + AAC, merged by FFmpeg), MP3 (128–320 kbps CBR with title/artist
-  tags), or the original streams. Progress, size, speed and time left come straight from yt-dlp and FFmpeg;
+  tags), **Original audio** (the source stream copied bit-for-bit, e.g. Opus → `.opus`, AAC → `.m4a`), or
+  **Original** video + audio (source codecs, usually WebM).
+- **Source quality is shown** for each video once the helper has read it, e.g. *Source video 3840×1660 (4K) · AV1*,
+  *Source audio Opus · 137 kbps · 48 kHz*, so you can see what "Original" gives you.
+- **Clip-free MP3s.** Many loudly mastered tracks decode above full scale on YouTube; copied into an MP3, those
+  samples clip on most players (heard as crackling). TubeFlow measures the true peak first and lowers the level
+  only as much as needed to stay below −1 dBFS (a plain volume change, no compression). Original audio and video
+  keep the source exactly as YouTube serves it. Progress, size, speed and time left come straight from yt-dlp and FFmpeg;
   when a value isn't reported (e.g. while merging) the bar is indeterminate instead of guessed.
 - **Pause / Resume / Cancel.** Pause keeps the partial file and Resume continues from it. Cancel deletes it.
   If the helper or browser stops mid-download, the item becomes *Paused* with the reason and resumes the same way.

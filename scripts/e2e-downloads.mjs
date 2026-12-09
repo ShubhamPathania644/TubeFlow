@@ -165,7 +165,12 @@ try {
     const label = await page.getByTestId('download').innerText();
     assert(label.trim() === 'Download 2', label);
     await page.getByTestId('download').click();
-    await page.keyboard.press('Escape'); // clear the selection so the toolbar shows queue activity
+    // Clear the selection so the toolbar shows queue activity (Escape is handled by the focused queue pane).
+    for (let k = 0; k < 10 && /selected/.test(await page.getByTestId('queue-count').innerText()); k++) {
+      await row(vid(QUEEN)).locator('[data-testid=row-title]').click();
+      await page.keyboard.press('Escape');
+      await sleep(100);
+    }
     await waitFor('one running, one queued', (all) => {
       const g = all.find((i) => i.videoId === vid(GANGNAM));
       const q = all.find((i) => i.videoId === vid(QUEEN));

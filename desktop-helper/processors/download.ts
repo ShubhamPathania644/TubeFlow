@@ -26,7 +26,8 @@ export function formatArgs(o: OutputSettings): string[] {
   const lim = o.videoQuality === 'best' ? '' : `[height<=${parseInt(o.videoQuality, 10)}]`;
   switch (o.type) {
     case 'mp3':
-      return ['-f', 'ba/b'];
+      // Original audio: yt-dlp copies the source stream out of its container (Opus → .opus, AAC → .m4a), no re-encoding.
+      return o.audioBitrate === 'original' ? ['-f', 'ba/b', '-x'] : ['-f', 'ba/b'];
     case 'mp4':
       // Prefer H.264 + AAC so the MP4 plays everywhere (QuickTime, iOS); fall back to any codec remuxed into MP4.
       return [
