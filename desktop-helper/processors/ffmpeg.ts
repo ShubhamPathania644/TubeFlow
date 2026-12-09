@@ -142,7 +142,8 @@ export async function convertToMp3(opts: {
   const gainDb = safeGainDb(peakDb);
   const args = ['-hide_banner', '-nostdin', '-nostats', '-y', '-i', opts.input, '-vn', '-map', '0:a:0',
     ...(gainDb < 0 ? ['-af', `volume=${gainDb}dB`] : []),
-    '-c:a', 'libmp3lame', '-b:a', `${opts.bitrateKbps}k`, '-id3v2_version', '3', '-metadata', `title=${opts.title}`,
+    // LAME's recommended high-quality mode (-q 2): better psychoacoustics for ~1.7× the default encode time.
+    '-c:a', 'libmp3lame', '-b:a', `${opts.bitrateKbps}k`, '-compression_level', '2', '-id3v2_version', '3', '-metadata', `title=${opts.title}`,
     ...(opts.artist ? ['-metadata', `artist=${opts.artist}`] : []),
     '-stats_period', '0.25', '-progress', 'pipe:1', opts.output];
   const r = await run(ffmpeg, args, {
