@@ -90,6 +90,55 @@ If you move the project folder or change Node versions, run `npm run helper:inst
 
 **3. Check it.** Open the TubeFlow popup → **Open dashboard** → **Run diagnostics**.
 
+## How to use
+
+**Open TubeFlow.** Click the TubeFlow icon in Chrome's toolbar (pin it from the puzzle-piece menu) for the
+quick popup, or **Open dashboard** for the full window. The dot in the corner shows whether the desktop helper
+is connected (green). The first time you add something, TubeFlow asks you to confirm you're allowed to download it.
+
+**Add videos**
+
+- *From the video you're watching:* open the popup on a YouTube video and click **Add**.
+  (Settings → *Add the current tab automatically* skips the click.)
+- *By link:* paste one or more YouTube links into the box at the top of the dashboard (one per line) and press
+  Return, or click **Paste**. Several links at once become a *batch* you can track together under **Batches**.
+- *A whole playlist:* paste a playlist link, tick the videos you want, and click **Add N videos**.
+
+**Choose the output** — select a video in the queue and use the panel on the right
+(select several with ⌘-click or Shift-click to change them together):
+
+| Format | Quality | You get | Best for |
+|---|---|---|---|
+| **Video** | 360p–1080p or Best | `.mp4` (H.264 + AAC) | Phones, TVs, QuickTime — plays everywhere |
+| **Audio** | 128 / 192 / 256 / 320 | `.mp3` | Car stereos, music players. Choose **320** for the best sound |
+| **Audio** | Original | `.opus` or `.m4a`, exactly as YouTube streams it | Archiving; VLC/IINA. Many car stereos can't play `.opus` |
+| **Original** | Best (up to 4K) | Source video + audio, usually `.webm` | Highest quality; plays in VLC, IINA, Chrome |
+
+The panel also shows the *Source video* and *Source audio* YouTube offers (e.g. 3840×1660 AV1, Opus 137 kbps),
+and only lists qualities the video really has. Settings → *Defaults for new items* sets what new links start with.
+
+**Download**
+
+- Click **Download** on a row, or select rows and use **Download** in the toolbar (**Download all** when nothing
+  is selected). Each row shows real progress, size, speed and time left; MP3s then show *Converting*.
+- **Pause** keeps what's downloaded so far, and **Resume** continues from there. **Cancel** stops and deletes the
+  partial file. If Chrome or the helper closes mid-download, the item shows *Paused* with the reason; click **Resume**.
+- Settings → *Simultaneous jobs* sets how many run at once (1–5); the rest wait as *Queued*.
+- Failed items show why; **Retry** continues from the partial file where possible.
+
+**Find your files**
+
+- Files go to `~/Downloads/TubeFlow` (change it under Settings → **Save to** → **Choose…**), named after the
+  video title. Existing files are never overwritten (`Title (2).mp3`).
+- A finished row has **Show in Finder**; the panel adds **Open**. **History** lists every finished and failed
+  download with **Open**, **Show in Finder** and **Downloads folder**, and notices files you've moved or deleted.
+
+**Tips**
+
+- For a car or USB stick: *Audio · 320*, then copy the `.mp3` files from `~/Downloads/TubeFlow`.
+- Keep the downloader current — YouTube changes often break older versions: `brew upgrade yt-dlp deno`.
+- Only download media you're authorized to (see the note at the top).
+
 ## Development
 
 | Command | What it does |
