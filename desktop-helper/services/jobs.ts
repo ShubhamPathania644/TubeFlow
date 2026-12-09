@@ -156,10 +156,10 @@ export class JobManager {
       if (job.stopping) throw new Error('stopped');
       this.flush(job);
 
-      if (req.output.type === 'mp3') {
+      if (req.output.type === 'mp3' && req.output.audioBitrate !== 'original') {
         const mp3 = join(job.workDir, 'converted.mp3');
         this.progress(job, { phase: 'converting', progress: 0, bytesDone: null, bytesTotal: null, speed: null, eta: null });
-        await convertToMp3({
+        const conv = await convertToMp3({
           input: file,
           output: mp3,
           bitrateKbps: req.output.audioBitrate,
@@ -169,6 +169,7 @@ export class JobManager {
           onChild: hooks.onChild,
           onProgress: (f) => this.progress(job, { phase: 'converting', progress: f, bytesDone: null, bytesTotal: null, speed: null, eta: null }),
         });
+        log.info('mp3 level', { jobId: job.id, peakDb: conv.peakDb, gainDb: conv.gainDb });
         if (job.stopping) throw new Error('stopped');
         this.flush(job);
         file = mp3;

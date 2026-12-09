@@ -56,7 +56,7 @@ the pinned extension ID, and URL parsing/allowlisting.
 - Chrome launches hosts with a minimal `PATH`; the helper searches `/opt/homebrew/bin` and `/usr/local/bin`
   explicitly (override with `TUBEFLOW_BIN_DIR`).
 
-### Protocol (v2)
+### Protocol (v3)
 
 | Request | Result |
 |---|---|
@@ -149,7 +149,12 @@ The extension classifies Chrome's disconnect reasons into `not-installed`, `forb
 - Formats: MP4 prefers H.264 + AAC (`bv*[height<=H][vcodec^=avc1]+ba[ext=m4a]`, with fallbacks) and
   `--merge-output-format mp4`; MP3 downloads the best audio and converts with libmp3lame at the chosen CBR,
   writing title/artist tags, with progress from FFmpeg's `-progress` `out_time_us`; *original* keeps the
-  source streams.
+  source streams. Audio with quality *original* uses `-f ba/b -x` (stream copy into its natural container).
+- MP3 level: a first FFmpeg pass (`astats`, reported as 0–25 % of conversion) measures the true peak; if it is
+  above −1 dBFS the encode applies exactly the gain needed (`volume=…dB`). YouTube's Opus streams of loud
+  masters often peak above 0 dBFS (e.g. +1.2 dB, ~23k overs in a 3-minute song), which clips on 16-bit playback.
+- Probe results include `source`: the video/audio streams yt-dlp's default best selection (`requested_formats`)
+  would download, with codec, size, fps, bitrate and sample rate as reported.
 - Children run in their own process group; pause = SIGINT, cancel = SIGTERM → SIGKILL. Their PIDs are
   recorded on disk, and a helper that was killed has its leftover yt-dlp/FFmpeg processes stopped (and
   waited for) on next start, so a resumed job never shares `.part` files with a dying process.

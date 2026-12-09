@@ -3,7 +3,7 @@
  * Each returns `{ next, result }` for Store.update; none touch Chrome APIs, so they are unit-tested directly.
  */
 import {
-  AUDIO_BITRATES,
+  AUDIO_QUALITIES,
   describeOutput,
   normalizeOutput,
   parseMediaUrl,
@@ -219,7 +219,7 @@ function sanitizeOutput(o: Partial<OutputSettings>): Partial<OutputSettings> {
   const r: Partial<OutputSettings> = {};
   if (o.type && (OUTPUT_TYPES as readonly string[]).includes(o.type)) r.type = o.type;
   if (o.videoQuality && (QUALITIES as readonly string[]).includes(o.videoQuality)) r.videoQuality = o.videoQuality;
-  if (o.audioBitrate && AUDIO_BITRATES.includes(o.audioBitrate)) r.audioBitrate = o.audioBitrate;
+  if (o.audioBitrate && AUDIO_QUALITIES.includes(o.audioBitrate)) r.audioBitrate = o.audioBitrate;
   return r;
 }
 
@@ -357,7 +357,7 @@ function historyEntry(i: QueueItem, ctx: Ctx, extra: Partial<HistoryEntry>): His
     url: i.url,
     title: i.title || i.videoId,
     fileName: '',
-    format: describeOutput(i.output),
+    format: describeOutput(i.output, i.source),
     sizeBytes: null,
     status: 'completed',
     error: null,

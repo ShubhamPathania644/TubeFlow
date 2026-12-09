@@ -1,5 +1,7 @@
 import {
   describeOutput,
+  describeSourceAudio,
+  describeSourceVideo,
   estimateSize,
   supportedQualities,
   supportedTypes,
@@ -296,7 +298,7 @@ function QueueRow({ item, selected, helperConnected, onClick, onToggle, cmd, onR
         {line && <p data-testid="row-detail" className={`mt-0.5 truncate text-[11.5px] tabular-nums ${line.tone === 'bad' ? 'text-bad' : line.tone === 'ok' ? 'text-ok' : 'text-muted'}`} title={line.text}>{line.text}</p>}
         <ItemProgressBar item={item} className="mt-1.5 max-w-[320px]" />
       </div>
-      <span className="truncate text-[12px] text-muted" data-testid="row-format">{describeOutput(item.output)}</span>
+      <span className="truncate text-[12px] text-muted" data-testid="row-format">{describeOutput(item.output, item.source)}</span>
       <span className="text-right text-[12px] text-muted tabular-nums" title={item.status === 'completed' ? 'File size' : size ? 'Estimated size' : 'Size not reported by the source'}>
         {size ? `${item.status === 'completed' ? '' : '≈ '}${formatBytes(size)}` : '—'}
       </span>
@@ -353,6 +355,10 @@ function SingleItem({ item, helperConnected, onChange, cmd, onRemove }: { item: 
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-[12px]">
         <dt className="text-muted">Duration</dt>
         <dd>{formatDuration(item.durationSec)}</dd>
+        <dt className="text-muted">Source video</dt>
+        <dd data-testid="inspector-source-video">{item.source ? (describeSourceVideo(item.source.video) ?? 'None') : <span className="text-muted">Not read yet</span>}</dd>
+        <dt className="text-muted">Source audio</dt>
+        <dd data-testid="inspector-source-audio">{item.source ? (describeSourceAudio(item.source.audio) ?? 'None') : <span className="text-muted">Not read yet</span>}</dd>
         <dt className="text-muted">Qualities</dt>
         <dd data-testid="inspector-heights">{item.videoHeights === null ? <span className="text-muted">Not read yet</span> : item.videoHeights.length ? item.videoHeights.map((h) => `${h}p`).join(', ') : 'Audio only'}</dd>
         <dt className="text-muted">{item.status === 'completed' ? 'File size' : 'Est. size'}</dt>
@@ -374,10 +380,11 @@ function SingleItem({ item, helperConnected, onChange, cmd, onRemove }: { item: 
           qualities={supportedQualities(item)}
           // MP4 prefers H.264, which YouTube offers up to 1080p.
           bestHeight={maxH && item.output.type === 'mp4' ? Math.min(maxH, 1080) : maxH}
+          source={item.source}
           testId="item-config"
         />
       ) : (
-        <p className="text-[12px] text-muted">Output: {describeOutput(item.output)} · settings are locked while the job is queued or running.</p>
+        <p className="text-[12px] text-muted">Output: {describeOutput(item.output, item.source)} · settings are locked while the job is queued or running.</p>
       )}
       <Actions items={[item]} cmd={cmd} onRemove={onRemove} />
     </div>

@@ -1,4 +1,4 @@
-import type { AudioBitrate, OutputSettings, VideoQuality, OutputType } from '@tubeflow/shared';
+import type { AudioBitrate, AudioQuality, OutputSettings, SourceInfo, VideoQuality, OutputType } from '@tubeflow/shared';
 
 /**
  * Lifecycle of a queue item.
@@ -40,6 +40,8 @@ export interface QueueItem {
   videoHeights: number[] | null;
   hasAudio: boolean | null;
   sizeEstimates: Record<string, number> | null;
+  /** Best-quality source streams as reported by the helper probe; null until probed. */
+  source: SourceInfo | null;
   metaSource: MetaSource;
   output: OutputSettings;
   status: ItemStatus;
@@ -126,7 +128,8 @@ export const MAX_CONCURRENT_LIMIT = 5;
 export const HISTORY_LIMIT = 500;
 
 /** Fields added after Stage 2; applied to items read from older storage. */
-export const ITEM_DEFAULTS: Pick<QueueItem, 'jobId' | 'phase' | 'bytesDone' | 'bytesTotal' | 'speed' | 'eta' | 'queuedAt' | 'autoStart' | 'outputPath'> = {
+export const ITEM_DEFAULTS: Pick<QueueItem, 'source' | 'jobId' | 'phase' | 'bytesDone' | 'bytesTotal' | 'speed' | 'eta' | 'queuedAt' | 'autoStart' | 'outputPath'> = {
+  source: null,
   jobId: null,
   phase: null,
   bytesDone: null,
@@ -138,4 +141,4 @@ export const ITEM_DEFAULTS: Pick<QueueItem, 'jobId' | 'phase' | 'bytesDone' | 'b
   outputPath: null,
 };
 
-export type { AudioBitrate, OutputSettings, OutputType, VideoQuality };
+export type { AudioBitrate, AudioQuality, OutputSettings, OutputType, SourceInfo, VideoQuality };

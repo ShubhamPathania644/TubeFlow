@@ -7,11 +7,13 @@ import { existsSync, mkdtempSync, readdirSync, realpathSync, statSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { measurePeakDb } from '../processors/ffmpeg.ts';
 import { HostClient } from './hostClient.ts';
 
 const NET = process.env.TUBEFLOW_NETWORK_TESTS === '1';
 const ZOO = 'https://www.youtube.com/watch?v=jNQXAC9IVRw';
 const RICK = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+const HOT = 'https://www.youtube.com/watch?v=rwfbfF4juME'; // loudly mastered: decoded peaks above 0 dBFS
 
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'tubeflow-jobs-')));
 const stateDir = join(root, 'state');
@@ -90,6 +92,32 @@ describe.runIf(NET)('real jobs', () => {
     expect(p.streams).toHaveLength(1);
     expect(p.streams[0]).toMatchObject({ codec_name: 'mp3', bit_rate: '320000' });
     expect(p.format.tags.title).toBe('Me at the zoo');
+  }, 240_000);
+
+  it('keeps MP3s below full scale when the source audio peaks above it (no clipping crackle)', async () => {
+    // This track's Opus stream decodes to +1.2 dBFS peaks; copied straight into an MP3 they clip on playback.
+    const out = join(root, 'hot');
+    const h = host();
+    const j = job(HOT, { type: 'mp3', audioBitrate: 192 }, out, 'Hot master');
+    await h.request(j);
+    const done = await h.jobEvent(j.jobId, 'jobDone', 180_000);
+    const peak = await measurePeakDb({ input: done.path, durationSec: null });
+    expect(peak).not.toBeNull();
+    expect(peak!).toBeLessThan(-0.3);
+  }, 240_000);
+
+  it('saves original audio without re-encoding', async () => {
+    const out = join(root, 'orig-audio');
+    const h = host();
+    const j = job(ZOO, { type: 'mp3', audioBitrate: 'original' }, out, 'Zoo original');
+    await h.request(j);
+    const done = await h.jobEvent(j.jobId, 'jobDone', 120_000);
+    expect(h.events.some((e) => e.jobId === j.jobId && e.phase === 'converting')).toBe(false);
+    const p = ffprobe(done.path);
+    expect(p.streams).toHaveLength(1);
+    const codec = p.streams[0].codec_name;
+    expect(['opus', 'aac']).toContain(codec);
+    expect(done.fileName).toBe(codec === 'opus' ? 'Zoo original.opus' : 'Zoo original.m4a');
   }, 240_000);
 
   it('pauses mid-download and resumes from the partial file', async () => {

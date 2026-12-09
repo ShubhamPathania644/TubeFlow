@@ -64,9 +64,10 @@ export function SettingsPage({ state, helper }: { state: PersistedState; helper:
                 <option value="best">Best available</option>
               </Select>
             </Row>
-            <Row label="Audio bitrate" detail="Used for MP3 conversion.">
-              <Select aria-label="Default audio bitrate" data-testid="settings-bitrate" value={s.defaultOutput.audioBitrate} onChange={(e) => setOutput({ audioBitrate: Number(e.target.value) as AudioBitrate })} className="w-[160px]">
-                {AUDIO_BITRATES.map((b) => <option key={b} value={b}>{b} kbps</option>)}
+            <Row label="Audio quality" detail="MP3 bitrate, or Original to keep the source audio without re-encoding.">
+              <Select aria-label="Default audio quality" data-testid="settings-bitrate" value={s.defaultOutput.audioBitrate} onChange={(e) => setOutput({ audioBitrate: e.target.value === 'original' ? 'original' : (Number(e.target.value) as AudioBitrate) })} className="w-[160px]">
+                {AUDIO_BITRATES.map((b) => <option key={b} value={b}>{b} kbps MP3</option>)}
+                <option value="original">Original</option>
               </Select>
             </Row>
           </Section>

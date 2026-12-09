@@ -5,7 +5,7 @@ export const HOST_NAME = 'com.tubeflow.helper';
 export const EXTENSION_ID = 'ofmjpjneiaiolchghmakjdemfnkkeooc';
 
 /** Bump on any breaking change to the message schemas. Both sides refuse a mismatch. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /** Chrome caps host→extension messages at 1 MB. We stay well below it. */
 export const MAX_HOST_MESSAGE_BYTES = 1024 * 1024;

@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { formatArgs, YtdlpProgress } from '../processors/download.ts';
+import { safeGainDb } from '../processors/ffmpeg.ts';
 import { uniqueTarget } from '../services/jobs.ts';
 
 describe('YtdlpProgress', () => {
@@ -62,5 +63,20 @@ describe('uniqueTarget', () => {
     writeFileSync(join(d, 'Song.mp3'), '');
     writeFileSync(join(d, 'Song (2).mp3'), '');
     expect(await uniqueTarget(d, 'Song', '.mp3')).toBe(join(d, 'Song (3).mp3'));
+  });
+});
+
+describe('audio output', () => {
+  it('copies the source stream for original audio, converts otherwise', () => {
+    expect(formatArgs({ type: 'mp3', videoQuality: 'best', audioBitrate: 'original' })).toEqual(['-f', 'ba/b', '-x']);
+    expect(formatArgs({ type: 'mp3', videoQuality: 'best', audioBitrate: 320 })).toEqual(['-f', 'ba/b']);
+  });
+  it('turns MP3s down only as far as needed to stay below the ceiling', () => {
+    expect(safeGainDb(1.164)).toBe(-2.16);
+    expect(safeGainDb(-0.4)).toBe(-0.6);
+    expect(safeGainDb(-1)).toBe(0);
+    expect(safeGainDb(-6)).toBe(0);
+    expect(safeGainDb(null)).toBe(0);
+    expect(safeGainDb(-Infinity)).toBe(0);
   });
 });

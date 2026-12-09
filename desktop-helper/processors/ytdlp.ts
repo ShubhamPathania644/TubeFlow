@@ -1,11 +1,15 @@
-import { parseMediaUrl, type ProbeResult } from '@tubeflow/shared';
+import { parseMediaUrl, type ProbeResult, type SourceInfo } from '@tubeflow/shared';
 import { requireBinary as requireBin } from '../services/binaries.ts';
 import { lastErrorLine, run } from '../utils/exec.ts';
 
 interface YtFormat {
   vcodec?: string;
   acodec?: string;
+  width?: number | null;
   height?: number | null;
+  fps?: number | null;
+  abr?: number | null;
+  asr?: number | null;
   filesize?: number | null;
   filesize_approx?: number | null;
 }
@@ -20,6 +24,8 @@ interface YtInfo {
   uploader?: string | null;
   is_live?: boolean | null;
   formats?: YtFormat[];
+  /** yt-dlp's default best selection (video + audio), when it picked separate streams. */
+  requested_formats?: YtFormat[] | null;
   entries?: (YtInfo & { url?: string })[];
 }
 
@@ -81,6 +87,15 @@ export async function probe(rawUrl: string): Promise<ProbeResult> {
     }
   }
 
+  // What a best-quality download actually gets: yt-dlp's own default selection, not a guess.
+  const picked = info.requested_formats?.length ? info.requested_formats : [info as unknown as YtFormat];
+  const v = picked.find((f) => f.vcodec && f.vcodec !== 'none');
+  const a = picked.find((f) => f.acodec && f.acodec !== 'none');
+  const source: SourceInfo = {
+    video: v ? { width: v.width ?? null, height: v.height ?? null, codec: v.vcodec ?? null, fps: v.fps ?? null } : null,
+    audio: a ? { codec: a.acodec ?? null, kbps: a.abr ?? null, sampleRate: a.asr ?? null } : null,
+  };
+
   return {
     kind: 'video',
     id: info.id,
@@ -93,5 +108,6 @@ export async function probe(rawUrl: string): Promise<ProbeResult> {
     videoHeights: [...heights].sort((a, b) => b - a),
     hasAudio,
     sizeEstimates,
+    source,
   };
 }
