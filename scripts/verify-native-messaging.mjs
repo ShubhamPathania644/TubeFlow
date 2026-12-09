@@ -157,7 +157,7 @@ try {
     await page.getByTestId('connect').click();
     await page.locator('[data-testid=helper-error][data-problem=not-installed]').waitFor({ timeout: 15_000 });
     const text = await page.getByTestId('helper-error').innerText();
-    assert(text.includes('npm run helper:install'), 'install instructions missing');
+    assert(text.includes('install.sh') && (await page.getByTestId('copy-install').isVisible()), 'one-step install command missing');
     return text.split('\n')[1];
   });
 

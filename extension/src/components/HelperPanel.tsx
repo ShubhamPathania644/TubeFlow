@@ -1,5 +1,5 @@
 import { EXTENSION_ID, type DiagnosticsResult } from '@tubeflow/shared';
-import { RefreshCw } from 'lucide-react';
+import { Check, Copy, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
 import { backgroundApi } from '../services/backgroundApi.ts';
 import type { HelperProblem, HelperStatus } from '../types/messages.ts';
@@ -17,10 +17,33 @@ const GUIDANCE: Record<HelperProblem, string> = {
   unknown: 'The helper couldn’t be reached.',
 };
 
-export const INSTALL_STEPS = `brew install yt-dlp ffmpeg deno
-cd /path/to/TubeFlow
-npm install && npm run build
-npm run helper:install`;
+/** One command that installs the tools, builds TubeFlow and registers the helper (see install.sh). */
+export const INSTALL_COMMAND = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ShubhamPathania644/TubeFlow/main/install.sh)"';
+
+/** The setup command with a Copy button and what happens next. */
+export function InstallCommand() {
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    await navigator.clipboard.writeText(INSTALL_COMMAND);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+  return (
+    <div className="space-y-2" data-testid="install-command">
+      <p className="text-[12px]">
+        Open <b>Terminal</b> (⌘-Space, type “Terminal”), paste this command and press Return. It installs what’s missing
+        (Homebrew, yt-dlp, FFmpeg, Node), sets up TubeFlow and connects it to Chrome. It may ask for your Mac password.
+      </p>
+      <div className="flex items-start gap-2">
+        <pre className="min-w-0 flex-1 select-all whitespace-pre-wrap break-all rounded-md bg-fg/[0.06] p-2.5 font-mono text-[11px] leading-5">{INSTALL_COMMAND}</pre>
+        <Button size="sm" variant="primary" onClick={copy} data-testid="copy-install">
+          {copied ? <><Check className="size-3" />Copied</> : <><Copy className="size-3" />Copy</>}
+        </Button>
+      </div>
+      <p className="text-[12px] text-muted">When it says “TubeFlow is installed”, come back here and click <b>Connect</b>.</p>
+    </div>
+  );
+}
 
 export function HelperPanel({ status }: { status: HelperStatus | null }) {
   const [diag, setDiag] = useState<DiagnosticsResult | null>(null);
@@ -69,10 +92,7 @@ export function HelperPanel({ status }: { status: HelperStatus | null }) {
           <p>{GUIDANCE[status.problem ?? 'unknown']}</p>
           <p className="text-[12px] text-muted">Chrome reported: {status.message}</p>
           {status.problem === 'not-installed' && (
-            <>
-              <p className="text-[12px] text-muted">To install, run in Terminal:</p>
-              <pre className="select-all rounded-md bg-fg/[0.06] p-2.5 font-mono text-[11.5px] leading-5">{INSTALL_STEPS.replace('npm run helper:install', 'npm run helper:install   # writes one file Chrome reads; nothing runs in the background')}</pre>
-            </>
+            <InstallCommand />
           )}
         </div>
       )}

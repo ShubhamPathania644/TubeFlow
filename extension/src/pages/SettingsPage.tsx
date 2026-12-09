@@ -1,6 +1,6 @@
 import { EXTENSION_ID, VIDEO_TIERS, AUDIO_BITRATES, type AudioBitrate, type OutputSettings, type VideoQuality } from '@tubeflow/shared';
 import { Monitor, Moon, Sun } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { HelperPanel } from '../components/HelperPanel.tsx';
 import { RIGHTS_TEXT } from '../components/RightsGate.tsx';
 import { Button, Segmented, Select, Sheet, Stepper, Switch, useToast } from '../components/ui/index.ts';
@@ -37,6 +37,12 @@ export function SettingsPage({ state, helper }: { state: PersistedState; helper:
   const s = state.settings;
   const toast = useToast();
   const [confirmClear, setConfirmClear] = useState(false);
+  // Arriving from "Finish setup": bring the helper section (with the install command) into view.
+  const helperRef = useRef<HTMLDivElement>(null);
+  const needsSetup = helper?.state === 'error' && helper.problem === 'not-installed';
+  useEffect(() => {
+    if (needsSetup) helperRef.current?.scrollIntoView({ block: 'center' });
+  }, [needsSetup]);
 
   const update = (patch: Partial<Settings>) => request({ kind: 'settings:update', patch }).catch((e: Error) => toast(e.message, 'bad'));
   const setOutput = (patch: Partial<OutputSettings>) => update({ defaultOutput: { ...s.defaultOutput, ...patch } });
@@ -99,7 +105,7 @@ export function SettingsPage({ state, helper }: { state: PersistedState; helper:
           </Section>
 
           <Section title="Desktop helper" footer="The helper runs yt-dlp and FFmpeg on your Mac. Chrome starts it only while TubeFlow is using it.">
-            <div className="p-4"><HelperPanel status={helper} /></div>
+            <div className="p-4" ref={helperRef}><HelperPanel status={helper} /></div>
           </Section>
 
           <Section title="Data">
