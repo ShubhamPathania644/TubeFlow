@@ -8,6 +8,9 @@ that the extension talks to over Chrome Native Messaging.
 > allows it. TubeFlow cannot verify that you have that permission — that is your responsibility. For the
 > same reason it cannot be published on the Chrome Web Store and is installed as an unpacked extension.
 
+**Get started:** [Install on a new Mac](#install-on-a-new-mac) · [How to use](#how-to-use) ·
+[Updating](#updating-later) · [Troubleshooting](#troubleshooting)
+
 ## Status
 
 | Stage | | |
@@ -114,7 +117,9 @@ ffprobe and Deno should all show as found, and the MP3 test should pass.
 Chrome may occasionally show *"Disable developer mode extensions"*; choose **Cancel**/**Keep** to keep TubeFlow.
 It isn't on the Chrome Web Store because the store doesn't allow YouTube downloaders.
 
-**Updating later:** `cd ~/TubeFlow && git pull && npm install && npm run build`, then click ↻ on TubeFlow in
+### Updating later
+
+`cd ~/TubeFlow && git pull && npm install && npm run build`, then click ↻ on TubeFlow in
 `chrome://extensions`.
 
 ## How to use
