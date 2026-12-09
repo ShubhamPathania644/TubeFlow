@@ -160,7 +160,15 @@ export function QueuePage({
           <AddMediaBar onImportPlaylist={onImportPlaylist} />
         </div>
 
-        {waiting > 0 && helper?.state === 'error' && (
+        {helper?.state === 'error' && helper.problem === 'not-installed' && (
+          <div className="flex items-center gap-3 border-b border-line bg-accent/[0.07] px-5 py-2 text-[12.5px]" data-testid="setup-banner">
+            <PlugZap className="size-4 shrink-0 text-accent" />
+            <span><b>One more step:</b> TubeFlow needs its desktop helper to download. Setup is one command in Terminal.</span>
+            <a href="#/settings" className="ml-auto shrink-0 font-medium text-accent hover:underline">Finish setup</a>
+          </div>
+        )}
+
+        {waiting > 0 && helper?.state === 'error' && helper.problem !== 'not-installed' && (
           <div className="flex items-center gap-3 border-b border-line bg-warn/[0.08] px-5 py-2 text-[12.5px]" data-testid="waiting-banner">
             <PlugZap className="size-4 shrink-0 text-warn" />
             <span>{plural(waiting, 'download')} waiting for the desktop helper.</span>

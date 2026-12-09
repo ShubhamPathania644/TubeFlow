@@ -69,7 +69,36 @@ but not paused.
 
 ## Install on a new Mac
 
-**1. Install the tools** (once per Mac). In Terminal:
+**1. Run one command.** Open **Terminal** (⌘-Space, type "Terminal"), paste this and press Return:
+
+```sh
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ShubhamPathania644/TubeFlow/main/install.sh)"
+```
+
+It installs whatever is missing (Homebrew, git, Node.js, yt-dlp, FFmpeg, Deno; tools you already have are left
+alone), downloads TubeFlow into `~/TubeFlow`, builds it, and connects the desktop helper to Chrome. It may ask for
+your Mac password (only when Homebrew needs installing). Read [`install.sh`](install.sh) first if you like.
+
+**2. Add it to Chrome** (once). Go to `chrome://extensions`, turn on **Developer mode** (top right), click
+**Load unpacked**, press **⌘⇧G**, paste **⌘V** (the installer put the folder path on your clipboard and opened it
+in Finder), press Return and click **Select**. Pin TubeFlow from the puzzle-piece menu.
+
+That's it — open the TubeFlow popup → **Open dashboard**. If the desktop helper ever goes missing, the dashboard
+shows a **Finish setup** banner with the same command and a **Copy** button.
+
+Chrome can't install or load extensions from outside the Web Store by itself, and the Web Store doesn't allow
+YouTube downloaders, so step 2 has to be done by hand. Chrome may occasionally show *"Disable developer mode
+extensions"*; choose **Cancel**/**Keep** to keep TubeFlow. Windows isn't supported yet.
+
+### Updating later
+
+Run the same command again, then click ↻ on TubeFlow in `chrome://extensions`.
+
+### Manual install
+
+If you'd rather do each step yourself:
+
+**1. Install the tools** (once per Mac):
 
 ```sh
 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if you have Homebrew
@@ -114,13 +143,7 @@ If you move the project folder, run `npm run helper:install` again (Node upgrade
 **5. Check it.** TubeFlow popup → **Open dashboard** → **Settings** → **Run diagnostics**. yt-dlp, FFmpeg,
 ffprobe and Deno should all show as found, and the MP3 test should pass.
 
-Chrome may occasionally show *"Disable developer mode extensions"*; choose **Cancel**/**Keep** to keep TubeFlow.
-It isn't on the Chrome Web Store because the store doesn't allow YouTube downloaders.
-
-### Updating later
-
-`cd ~/TubeFlow && git pull && npm install && npm run build`, then click ↻ on TubeFlow in
-`chrome://extensions`.
+To update a manual install: `cd ~/TubeFlow && git pull && npm install && npm run build`, then click ↻ on TubeFlow.
 
 ## How to use
 
