@@ -34,3 +34,16 @@ export function formatDate(ts: number): string {
 export function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
+
+export function formatSpeed(bps: number | null | undefined): string | null {
+  return bps && bps > 0 ? `${formatBytes(bps)}/s` : null;
+}
+
+export function formatEta(sec: number | null | undefined): string | null {
+  if (sec == null || !Number.isFinite(sec) || sec < 0) return null;
+  return sec < 60 ? `${Math.max(1, Math.round(sec))} s left` : `${formatDuration(sec)} left`;
+}
+
+export function baseName(path: string | null | undefined): string {
+  return path ? path.slice(path.lastIndexOf('/') + 1) : '';
+}

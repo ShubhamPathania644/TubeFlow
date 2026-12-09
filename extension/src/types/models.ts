@@ -20,6 +20,10 @@ export type ItemStatus =
   | 'canceled';
 
 export const ACTIVE_STATUSES: ItemStatus[] = ['queued', 'downloading', 'converting', 'paused'];
+/** A helper process is working on these right now; they can't be removed or reconfigured. */
+export const RUNNING_STATUSES: ItemStatus[] = ['downloading', 'converting'];
+/** Statuses from which "Download" (re)starts the job. Loading items start as soon as their details are read. */
+export const STARTABLE_STATUSES: ItemStatus[] = ['ready', 'loading', 'failed', 'canceled', 'paused', 'completed'];
 
 /** Where the item's metadata came from: none yet, YouTube oEmbed (title/channel), playlist listing, or a full helper probe. */
 export type MetaSource = 'none' | 'oembed' | 'playlist' | 'helper';
@@ -46,6 +50,18 @@ export interface QueueItem {
   addedAt: number;
   updatedAt: number;
   attempts: number;
+  /** Helper job id; kept across pause/failure so the helper resumes from partial files. */
+  jobId: string | null;
+  phase: 'downloading' | 'merging' | 'converting' | null;
+  bytesDone: number | null;
+  bytesTotal: number | null;
+  /** bytes/s and seconds, as reported by yt-dlp. */
+  speed: number | null;
+  eta: number | null;
+  queuedAt: number | null;
+  /** Start automatically once metadata has loaded (Download pressed while still loading). */
+  autoStart: boolean;
+  outputPath: string | null;
 }
 
 export interface Batch {
@@ -67,10 +83,8 @@ export interface HistoryEntry {
   status: 'completed' | 'failed';
   error: string | null;
   completedAt: number;
-  /** Absolute path for helper-written files. */
+  /** Absolute path of the file the helper wrote. */
   outputPath: string | null;
-  /** chrome.downloads id for browser-managed files. */
-  chromeDownloadId: number | null;
 }
 
 export type ThemeSetting = 'system' | 'light' | 'dark';
@@ -78,8 +92,8 @@ export type ThemeSetting = 'system' | 'light' | 'dark';
 export interface Settings {
   defaultOutput: OutputSettings;
   maxConcurrent: number;
-  /** Subfolder of the browser's download directory (chrome.downloads can't write elsewhere). */
-  subfolder: string;
+  /** Absolute folder the helper saves into; null = ~/Downloads/TubeFlow. */
+  outputDir: string | null;
   autoAddCurrentTab: boolean;
   theme: ThemeSetting;
   rightsAcknowledged: boolean;
@@ -102,12 +116,26 @@ export const STORAGE_KEYS: { [K in keyof PersistedState]: string } = {
 export const DEFAULT_SETTINGS: Settings = {
   defaultOutput: { type: 'mp4', videoQuality: '1080p', audioBitrate: 192 },
   maxConcurrent: 2,
-  subfolder: 'TubeFlow',
+  outputDir: null,
   autoAddCurrentTab: false,
   theme: 'system',
   rightsAcknowledged: false,
 };
 
 export const MAX_CONCURRENT_LIMIT = 5;
+export const HISTORY_LIMIT = 500;
+
+/** Fields added after Stage 2; applied to items read from older storage. */
+export const ITEM_DEFAULTS: Pick<QueueItem, 'jobId' | 'phase' | 'bytesDone' | 'bytesTotal' | 'speed' | 'eta' | 'queuedAt' | 'autoStart' | 'outputPath'> = {
+  jobId: null,
+  phase: null,
+  bytesDone: null,
+  bytesTotal: null,
+  speed: null,
+  eta: null,
+  queuedAt: null,
+  autoStart: false,
+  outputPath: null,
+};
 
 export type { AudioBitrate, OutputSettings, OutputType, VideoQuality };

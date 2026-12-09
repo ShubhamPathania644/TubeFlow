@@ -1,3 +1,4 @@
+import type { ChildProcess } from 'node:child_process';
 import { mkdtemp, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -71,4 +72,41 @@ export async function conversionSelfTest(): Promise<ConversionSelfTest> {
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+}
+
+/** Media duration in seconds via ffprobe, or null. */
+export async function probeDuration(file: string): Promise<number | null> {
+  const ffprobe = await requireBin('ffprobe');
+  const r = await run(ffprobe, ['-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', file], { timeoutMs: 30_000 });
+  const d = Number(r.stdout.trim());
+  return r.code === 0 && Number.isFinite(d) && d > 0 ? d : null;
+}
+
+/**
+ * Convert any audio-bearing file to constant-bitrate MP3 with ID3 title/artist tags,
+ * reporting real progress from ffmpeg's encoded timestamp.
+ */
+export async function convertToMp3(opts: {
+  input: string;
+  output: string;
+  bitrateKbps: number;
+  title: string;
+  artist: string | null;
+  durationSec: number | null;
+  onProgress: (fraction: number | null) => void;
+  onChild: (c: ChildProcess) => void;
+}): Promise<void> {
+  const ffmpeg = await requireBin('ffmpeg');
+  const duration = opts.durationSec ?? (await probeDuration(opts.input));
+  opts.onProgress(duration ? 0 : null);
+  const args = ['-hide_banner', '-nostdin', '-nostats', '-y', '-i', opts.input, '-vn', '-map', '0:a:0',
+    '-c:a', 'libmp3lame', '-b:a', `${opts.bitrateKbps}k`, '-id3v2_version', '3', '-metadata', `title=${opts.title}`,
+    ...(opts.artist ? ['-metadata', `artist=${opts.artist}`] : []),
+    '-stats_period', '0.25', '-progress', 'pipe:1', opts.output];
+  const r = await run(ffmpeg, args, {
+    timeoutMs: 3 * 60 * 60 * 1000,
+    onSpawn: opts.onChild,
+    onStdoutLine: duration ? ffmpegProgressParser(duration, (f) => opts.onProgress(f)) : undefined,
+  });
+  if (r.code !== 0) throw Object.assign(new Error(`Conversion failed: ${lastErrorLine(r.stderr)}`), { code: 'PROCESS_FAILED' });
 }

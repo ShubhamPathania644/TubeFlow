@@ -12,7 +12,7 @@ export const DASHBOARD = `chrome-extension://${EXTENSION_ID}/src/dashboard/index
 export const POPUP = `chrome-extension://${EXTENSION_ID}/src/popup/index.html`;
 const INSTALLER = join(ROOT, 'desktop-helper', 'dist', 'install-host.js');
 
-export async function launch(name, { headed = process.argv.includes('--headed') } = {}) {
+export async function launch(name, { headed = process.argv.includes('--headed'), env = {} } = {}) {
   if (!existsSync(join(DIST, 'manifest.json'))) throw new Error('extension/dist is missing — run `npm run build` first.');
   const profile = join(ROOT, `.e2e-profile-${name}`);
   const hostDir = join(profile, 'NativeMessagingHosts');
@@ -25,6 +25,7 @@ export async function launch(name, { headed = process.argv.includes('--headed') 
     channel: 'chromium',
     headless: !headed,
     viewport: { width: 1280, height: 800 },
+    env: { ...process.env, ...env }, // inherited by the native host Chrome launches
     args: [`--disable-extensions-except=${DIST}`, `--load-extension=${DIST}`],
   });
   const cleanup = async () => {

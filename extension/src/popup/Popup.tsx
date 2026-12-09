@@ -10,7 +10,8 @@ import { useHelperStatus } from '../hooks/useHelperStatus.ts';
 import { toHash, type Route } from '../hooks/useRoute.ts';
 import { useTheme } from '../hooks/useTheme.ts';
 import { request } from '../services/backgroundApi.ts';
-import { ACTIVE_STATUSES, type PersistedState } from '../types/models.ts';
+import { ItemProgressBar, progressText } from '../components/ItemProgress.tsx';
+import { RUNNING_STATUSES, type PersistedState } from '../types/models.ts';
 import { formatBytes, plural } from '../utils/format.ts';
 
 type Notice = { tone: 'ok' | 'info' | 'bad'; text: string } | null;
@@ -45,7 +46,9 @@ export function Popup({ initial }: { initial: PersistedState }) {
 
   const inQueue = new Set(state.items.map((i) => i.videoId));
   const queued = state.items.filter((i) => i.status !== 'completed' && i.status !== 'canceled').length;
-  const active = state.items.filter((i) => ACTIVE_STATUSES.includes(i.status)).length;
+  const running = state.items.filter((i) => RUNNING_STATUSES.includes(i.status));
+  const waiting = state.items.filter((i) => i.status === 'queued').length;
+  const paused = state.items.filter((i) => i.status === 'paused').length;
   const recent = [...state.history].sort((a, b) => b.completedAt - a.completedAt).slice(0, 3);
 
   useEffect(() => {
@@ -156,8 +159,31 @@ export function Popup({ initial }: { initial: PersistedState }) {
       )}
 
       <div className="mx-4 flex items-center justify-between border-t border-line py-2.5 text-[12px] text-muted">
-        <span data-testid="popup-counts">{plural(queued, 'item')} in queue{active ? ` · ${active} active` : ''}</span>
+        <span data-testid="popup-counts">
+          {plural(queued, 'item')} in queue
+          {running.length ? ` · ${running.length} downloading` : ''}
+          {waiting ? ` · ${waiting} waiting` : ''}
+          {paused ? ` · ${paused} paused` : ''}
+        </span>
       </div>
+
+      {running.length > 0 && (
+        <div className="mx-4 border-t border-line pb-2 pt-2.5" data-testid="popup-running">
+          <p className="mb-1.5 text-[11.5px] font-medium text-muted">In progress</p>
+          <ul className="space-y-2">
+            {running.slice(0, 3).map((i) => (
+              <li key={i.id} className="text-[12px]">
+                <div className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate" title={i.title}>{i.title || i.videoId}</span>
+                  <span className="shrink-0 text-[11px] text-muted tabular-nums">{progressText(i, helper?.state === 'connected')?.text.split(' · ')[0] ?? ''}</span>
+                </div>
+                <ItemProgressBar item={i} className="mt-1" />
+              </li>
+            ))}
+          </ul>
+          {running.length > 3 && <p className="mt-1.5 text-[11px] text-muted">and {running.length - 3} more</p>}
+        </div>
+      )}
 
       <div className="mx-4 border-t border-line pb-1 pt-2.5">
         <p className="mb-1.5 text-[11.5px] font-medium text-muted">Recent downloads</p>

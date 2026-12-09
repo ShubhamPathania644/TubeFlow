@@ -1,8 +1,9 @@
 /**
- * Stage 2 end-to-end: drives the real dashboard and popup in Chromium, against the real helper and YouTube.
+ * Stage 2 end-to-end (queue UI, no downloads): drives the real dashboard and popup in Chromium, against the real helper and YouTube.
  * Usage: npm run e2e:ui [-- --headed]      Screenshots go to $TUBEFLOW_SHOTS when set.
  */
 import { mkdirSync } from 'node:fs';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { alive, assert, DASHBOARD, launch, POPUP, reporter } from './lib/harness.mjs';
 
@@ -171,17 +172,25 @@ try {
     assert((await rows.count()) === 3, `rows after reload: ${await rows.count()}`);
   });
 
-  await r.step('Settings persist and validate (subfolder, concurrency, defaults)', async () => {
+  await r.step('Settings persist and validate (save-to folder, concurrency, defaults)', async () => {
     await page.getByTestId('nav-settings').click();
-    await page.getByTestId('settings-subfolder').fill('../Media/Tube:Flow');
-    await page.getByTestId('settings-subfolder').press('Enter');
-    await page.waitForFunction(() => document.querySelector('[data-testid=settings-subfolder]').value === 'Media/TubeFlow');
+    const dir = page.getByTestId('settings-output-dir');
+    await page.waitForFunction(() => document.querySelector('[data-testid=settings-output-dir]')?.textContent?.startsWith('/'));
+    const def = await dir.innerText();
+    assert(def === join(homedir(), 'Downloads', 'TubeFlow'), `default folder: ${def}`);
+    assert((await page.getByTestId('settings-output-default').count()) === 0, 'Use default shown for the default folder');
+    // The folder picker is a native macOS dialog; set the value the way it does, then check the helper validates it.
+    const movies = join(homedir(), 'Movies');
+    await page.evaluate((d) => chrome.runtime.sendMessage({ kind: 'settings:update', patch: { outputDir: d } }), movies + '/');
+    await page.waitForFunction((d) => document.querySelector('[data-testid=settings-output-dir]')?.textContent === d, movies);
+    await page.getByTestId('settings-output-default').click();
+    await page.waitForFunction((d) => document.querySelector('[data-testid=settings-output-dir]')?.textContent === d, def);
     await page.getByRole('button', { name: 'Increase' }).click();
     await page.getByTestId('settings-bitrate').selectOption('256');
     await page.reload();
     const s = await page.evaluate(() => chrome.storage.local.get('tf.settings').then((x) => x['tf.settings']));
-    assert(s.subfolder === 'Media/TubeFlow' && s.maxConcurrent === 3 && s.defaultOutput.audioBitrate === 256, JSON.stringify(s));
-    return `subfolder ${s.subfolder}, ${s.maxConcurrent} jobs, ${s.defaultOutput.audioBitrate} kbps`;
+    assert(s.outputDir === null && s.maxConcurrent === 3 && s.defaultOutput.audioBitrate === 256, JSON.stringify(s));
+    return `${def}, ${s.maxConcurrent} jobs, ${s.defaultOutput.audioBitrate} kbps`;
   });
 
   await r.step('Theme: explicit dark/light override the system, system follows OS', async () => {

@@ -6,12 +6,22 @@
  * - Disconnects after a period of inactivity so the helper process exits.
  * - Classifies Chrome's disconnect errors into actionable problems.
  */
-import { HelloResultSchema, HOST_NAME, PROTOCOL_VERSION, HelperResponseSchema, type ResultMap } from '@tubeflow/shared';
+import { HelloResultSchema, HelperEventSchema, HOST_NAME, PROTOCOL_VERSION, HelperResponseSchema, type HelperEvent, type ResultMap } from '@tubeflow/shared';
 import type { CallableRequest, CallResult, HelperProblem, HelperStatus } from '../types/messages.ts';
 
 const HELLO_TIMEOUT_MS = 10_000;
 const IDLE_DISCONNECT_MS = 5 * 60_000;
-const TIMEOUTS: Record<CallableRequest['type'], number> = { diagnostics: 60_000, probe: 120_000 };
+const TIMEOUTS: Record<CallableRequest['type'], number> = {
+  diagnostics: 60_000,
+  probe: 120_000,
+  startJob: 30_000,
+  pauseJob: 15_000,
+  cancelJob: 15_000,
+  openPath: 15_000,
+  pathsExist: 15_000,
+  chooseFolder: 10 * 60_000, // the user is picking a folder
+  resolveOutputDir: 15_000,
+};
 
 interface Pending {
   resolve: (r: CallResult) => void;
@@ -36,7 +46,12 @@ export class HelperClient {
 
   status: HelperStatus = { state: 'disconnected', hello: null, problem: null, message: null, updatedAt: Date.now() };
 
-  constructor(private readonly onStatus: (s: HelperStatus) => void) {}
+  constructor(
+    private readonly onStatus: (s: HelperStatus) => void,
+    private readonly onEvent: (e: HelperEvent) => void = () => {},
+    /** While true (jobs running), the idle timer never closes the port. */
+    private readonly isBusy: () => boolean = () => false,
+  ) {}
 
   private setStatus(patch: Partial<HelperStatus>) {
     this.status = { ...this.status, ...patch, updatedAt: Date.now() };
@@ -117,6 +132,13 @@ export class HelperClient {
   }
 
   private onMessage(raw: unknown) {
+    if (raw && typeof raw === 'object' && 'event' in raw) {
+      const ev = HelperEventSchema.safeParse(raw);
+      if (ev.success) this.onEvent(ev.data);
+      else console.warn('[TubeFlow] Ignoring malformed helper event', raw);
+      this.touch();
+      return;
+    }
     const parsed = HelperResponseSchema.safeParse(raw);
     if (!parsed.success) {
       console.warn('[TubeFlow] Ignoring malformed helper message', raw);
@@ -158,7 +180,7 @@ export class HelperClient {
   private touch() {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = setTimeout(() => {
-      if (this.pending.size === 0 && this.port) this.disconnect();
+      if (this.pending.size === 0 && !this.isBusy() && this.port) this.disconnect();
       else this.touch();
     }, IDLE_DISCONNECT_MS);
   }
