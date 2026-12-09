@@ -10,15 +10,26 @@ that the extension talks to over Chrome Native Messaging.
 
 ## Status
 
-**Stage 1 (architecture and setup) — complete.** Working today:
+| Stage | | |
+|---|---|---|
+| 1 | Architecture, Native Messaging bridge, helper diagnostics | ✅ |
+| 2 | Dashboard, queue, batches, playlist import, history, settings, popup, themes | ✅ |
+| 3–4 | Download engine: yt-dlp downloads, FFmpeg conversion, real progress, pause/cancel | next |
 
-- Extension ⇄ helper handshake over Native Messaging, with automatic reconnect and clear errors
-  (helper not installed, wrong extension ID, crashed, version mismatch).
-- Helper diagnostics: finds and versions yt-dlp, FFmpeg, ffprobe and Deno, and runs a real MP3 encode with
-  live progress.
-- Metadata probe of YouTube videos and playlists through yt-dlp.
+**What works today**
 
-Queue, batch processing, downloads, history and settings come in Stages 2–4. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Paste one or many YouTube links (or use **Paste**). Duplicates and unsupported links are caught before anything is added.
+- Titles and channels load straight from YouTube. With the helper connected, each video's real qualities,
+  duration and size estimates are read with yt-dlp, and only options the video actually offers are shown.
+- Removed, private and live videos are marked **Unavailable** with the reason, and can be retried.
+- Per-item or multi-select output settings (MP4 / MP3 / original, 360p–1080p or best, 128–320 kbps).
+- Several links at once become a **batch**; playlists are imported through the helper with per-video selection.
+  Batch cards show total / completed / processing / failed / remaining from real states.
+- Queue and settings persist across browser restarts. Light, dark or system theme.
+- Popup: quick add, add the current YouTube tab (optionally automatically), queue counts, recent downloads.
+
+**Not yet:** actually downloading and converting. There's no Download button until the engine exists (Stage 4),
+so nothing in the UI pretends to work. History fills in once downloads run.
 
 ## Requirements
 
@@ -67,7 +78,8 @@ If you move the project folder or change Node versions, run `npm run helper:inst
 | `npm test` | Unit tests + helper protocol tests (spawns the real host over stdio) |
 | `TUBEFLOW_NETWORK_TESTS=1 npm test` | Also probes a real YouTube video |
 | `npm run typecheck` | TypeScript across all packages |
-| `npm run verify:e2e` | Builds, then runs the extension in Chromium against the real helper (add `-- --no-network` to skip YouTube, `-- --headed` to watch) |
+| `npm run verify:e2e` | Builds, then checks the Native Messaging bridge in Chromium against the real helper (`-- --no-network` skips YouTube, `-- --headed` to watch) |
+| `npm run e2e:ui` | Builds, then drives the dashboard and popup end to end (adds real videos, batches, playlist import, settings, themes, helper loss) |
 
 The e2e run uses a throwaway browser profile and registers the helper inside that profile only.
 It needs Playwright's Chromium once: `npx playwright install chromium`.
@@ -87,6 +99,18 @@ desktop-helper/  native messaging host
 scripts/         e2e verification, icon rendering
 docs/            architecture and limitations
 ```
+
+## Permissions
+
+| Permission | Why |
+|---|---|
+| `nativeMessaging` | Talk to the desktop helper |
+| `storage` | Queue, history and settings |
+| `downloads`, `downloads.open` | Save files; open them and their folder from History |
+| `tabs` | Read the current tab's URL so the popup can offer to add it |
+| `clipboardRead` | The **Paste** button (⌘V always works without it) |
+
+No host permissions: titles come from YouTube's public oEmbed endpoint, which allows extension requests.
 
 ## Troubleshooting
 

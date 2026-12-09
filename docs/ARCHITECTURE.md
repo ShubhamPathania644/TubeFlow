@@ -9,8 +9,8 @@
 │     └──────────────┬────────────────────┘                           │
 │          Background service worker (background.js)                  │
 │   ┌──────────────┬───────────────┬──────────────┬────────────────┐  │
-│   │ QueueManager │ SourceAdapters│ BrowserDL    │ HelperClient   │  │
-│   │  (Stage 3)   │  (Stage 3)    │  (Stage 3)   │  ✅ Stage 1    │  │
+│   │ Store+ops ✅ │ Metadata   ✅ │ JobRunner    │ HelperClient ✅│  │
+│   │ (Stage 2)    │ oEmbed+probe  │  (Stage 4)   │  (Stage 1)     │  │
 │   └──────────────┴───────────────┴──────────────┴───────┬────────┘  │
 │          chrome.storage.local (queue, history, settings)│           │
 └─────────────────────────────────────────────────────────┼───────────┘
@@ -83,7 +83,21 @@ The extension classifies Chrome's disconnect reasons into `not-installed`, `forb
 | Stage | Scope | Status |
 |---|---|---|
 | 1 | Architecture, repo, protocol, helper handshake, binary verification, e2e harness | ✅ |
-| 2 | Full UI: dashboard sections, queue, batch, history, settings, popup quick-add, themes | |
-| 3 | Adapters, queue manager + persistence, chrome.downloads integration, batch ops | |
+| 2 | Full UI and state: queue, batches, playlist import, history, settings, popup, themes, persistence, metadata | ✅ |
+| 3 | Job runner: concurrency, retries, chrome.downloads integration for finished files | |
 | 4 | Helper job engine: yt-dlp downloads, FFmpeg mux/convert, progress events, pause/cancel | |
 | 5 | Test matrix: jobs, batches, persistence, failures, helper loss, themes, MV3 checks | |
+
+## Extension state (Stage 2)
+
+- **Single writer.** The service worker owns `chrome.storage.local` (`tf.items`, `tf.batches`, `tf.history`,
+  `tf.settings`). `Store.update` runs mutations one at a time; pages read storage and subscribe to `onChanged`.
+  All transitions are pure functions in `background/queueOps.ts` (unit-tested).
+- **Item lifecycle.** `loading → ready | unavailable`, then (Stage 4) `queued → downloading → converting →
+  completed | failed | canceled`, with `paused`. Items being processed can't be removed or reconfigured.
+- **Metadata.** `background/metadata.ts`: oEmbed first (title/channel, detects removed videos without the helper),
+  then a helper probe (duration, heights, audio, sizes, live). Up to 3 at a time. Items left `loading` by a
+  service-worker restart resume on startup; oEmbed-only items are upgraded when the helper connects. A helper in
+  the error state isn't relaunched in the background; the user reconnects explicitly.
+- **Options shown = options available.** `shared/src/output.ts` derives offered formats/qualities from the probed
+  streams and clamps settings (1080p on a 720p video → 720p; on a 240p video → "Best available (240p)").
