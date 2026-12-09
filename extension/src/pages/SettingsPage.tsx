@@ -3,8 +3,9 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { HelperPanel } from '../components/HelperPanel.tsx';
 import { RIGHTS_TEXT } from '../components/RightsGate.tsx';
-import { Button, Segmented, Select, Sheet, Stepper, Switch, TextInput, useToast } from '../components/ui/index.ts';
-import { request } from '../services/backgroundApi.ts';
+import { Button, Segmented, Select, Sheet, Stepper, Switch, useToast } from '../components/ui/index.ts';
+import type { OutputDirInfo } from '@tubeflow/shared';
+import { backgroundApi, request } from '../services/backgroundApi.ts';
 import type { HelperStatus } from '../types/messages.ts';
 import { MAX_CONCURRENT_LIMIT, type PersistedState, type Settings } from '../types/models.ts';
 import { plural } from '../utils/format.ts';
@@ -35,20 +36,10 @@ function Row({ label, detail, children }: { label: string; detail?: ReactNode; c
 export function SettingsPage({ state, helper }: { state: PersistedState; helper: HelperStatus | null }) {
   const s = state.settings;
   const toast = useToast();
-  const [subfolder, setSubfolder] = useState(s.subfolder);
   const [confirmClear, setConfirmClear] = useState(false);
-  useEffect(() => setSubfolder(s.subfolder), [s.subfolder]);
 
   const update = (patch: Partial<Settings>) => request({ kind: 'settings:update', patch }).catch((e: Error) => toast(e.message, 'bad'));
   const setOutput = (patch: Partial<OutputSettings>) => update({ defaultOutput: { ...s.defaultOutput, ...patch } });
-  const saveSubfolder = async () => {
-    if (subfolder === s.subfolder) return;
-    const next = await update({ subfolder });
-    if (next && next.subfolder !== subfolder) {
-      setSubfolder(next.subfolder);
-      toast(`Saved as “${next.subfolder || 'Downloads'}” (unsupported characters removed)`, 'info');
-    }
-  };
   const clearHistory = async () => {
     const r = await request({ kind: 'history:clear' });
     toast(`Cleared ${plural(r.removed, 'entry', 'entries')}`, 'info');
@@ -80,12 +71,8 @@ export function SettingsPage({ state, helper }: { state: PersistedState; helper:
             </Row>
           </Section>
 
-          <Section title="Downloads" footer="Chrome extensions can only save inside your browser’s download folder, so files go into a subfolder there.">
-            <Row label="Save to" detail={<span className="font-mono">Downloads/{s.subfolder ? `${s.subfolder}/` : ''}</span>}>
-              <form onSubmit={(e) => { e.preventDefault(); void saveSubfolder(); }}>
-                <TextInput aria-label="Download subfolder" data-testid="settings-subfolder" value={subfolder} onChange={(e) => setSubfolder(e.target.value)} onBlur={saveSubfolder} placeholder="(Downloads folder)" className="w-[160px]" />
-              </form>
-            </Row>
+          <Section title="Downloads" footer="The desktop helper writes files directly, so any folder in your home folder or on an external volume works. Unfinished parts are kept in a hidden .tubeflow-partial folder there so paused downloads can resume.">
+            <SaveToRow outputDir={s.outputDir} helperConnected={helper?.state === 'connected'} onChange={(outputDir) => update({ outputDir })} />
             <Row label="Simultaneous jobs" detail="How many videos are processed at the same time.">
               <Stepper label="Maximum concurrent jobs" value={s.maxConcurrent} min={1} max={MAX_CONCURRENT_LIMIT} onChange={(maxConcurrent) => update({ maxConcurrent })} />
             </Row>
@@ -135,6 +122,65 @@ export function SettingsPage({ state, helper }: { state: PersistedState; helper:
       >
         <p>This removes the list only. Downloaded files stay where they are.</p>
       </Sheet>
+    </div>
+  );
+}
+
+/** Output folder: resolved and validated by the helper, chosen with the macOS folder picker. */
+function SaveToRow({ outputDir, helperConnected, onChange }: { outputDir: string | null; helperConnected: boolean; onChange: (dir: string | null) => Promise<unknown> }) {
+  const toast = useToast();
+  const [info, setInfo] = useState<OutputDirInfo | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  useEffect(() => {
+    if (!helperConnected) return setInfo(null);
+    let alive = true;
+    backgroundApi.helper({ type: 'resolveOutputDir', outputDir }).then(
+      (r) => alive && setInfo(r),
+      (e: Error) => alive && toast(e.message, 'bad'),
+    );
+    return () => {
+      alive = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outputDir, helperConnected]);
+
+  const choose = async () => {
+    setChoosing(true);
+    try {
+      const r = await backgroundApi.helper({ type: 'chooseFolder', current: info?.path ?? outputDir });
+      if (r.path) await onChange(r.path);
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    } finally {
+      setChoosing(false);
+    }
+  };
+  const reveal = () => info && backgroundApi.helper({ type: 'openPath', path: info.path, reveal: false }).catch((e: Error) => toast(e.message, 'bad'));
+
+  const shown = info?.path ?? outputDir ?? '~/Downloads/TubeFlow';
+  const detail = !helperConnected
+    ? 'Connect the desktop helper to change the folder.'
+    : info && !info.exists
+      ? 'Created with the first download.'
+      : info && !info.writable
+        ? 'This folder isn’t writable. Choose another.'
+        : info?.isDefault
+          ? 'Default folder.'
+          : null;
+  return (
+    <div className="px-4 py-2.5" data-testid="settings-save-to">
+      <div className="flex items-center gap-4">
+        <div className="min-w-0 flex-1">
+          <div>Save to</div>
+          <div className="truncate font-mono text-[11.5px] text-muted" title={shown} data-testid="settings-output-dir">{shown}</div>
+          {detail && <div className={`text-[11.5px] ${info && !info.writable && info.exists ? 'text-bad' : 'text-muted'}`}>{detail}</div>}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {info?.exists && <Button size="sm" variant="ghost" onClick={reveal}>Show in Finder</Button>}
+          {outputDir !== null && <Button size="sm" variant="ghost" onClick={() => onChange(null)} data-testid="settings-output-default">Use default</Button>}
+          <Button size="sm" onClick={choose} disabled={!helperConnected || choosing} data-testid="settings-choose-folder">{choosing ? 'Choosing…' : 'Choose…'}</Button>
+        </div>
+      </div>
     </div>
   );
 }

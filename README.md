@@ -14,7 +14,8 @@ that the extension talks to over Chrome Native Messaging.
 |---|---|---|
 | 1 | Architecture, Native Messaging bridge, helper diagnostics | ✅ |
 | 2 | Dashboard, queue, batches, playlist import, history, settings, popup, themes | ✅ |
-| 3–4 | Download engine: yt-dlp downloads, FFmpeg conversion, real progress, pause/cancel | next |
+| 3–4 | Download engine: yt-dlp downloads, FFmpeg mux/convert, real progress, pause/resume/cancel, concurrency | ✅ |
+| 5 | Broader test matrix and hardening | next |
 
 **What works today**
 
@@ -26,10 +27,23 @@ that the extension talks to over Chrome Native Messaging.
 - Several links at once become a **batch**; playlists are imported through the helper with per-video selection.
   Batch cards show total / completed / processing / failed / remaining from real states.
 - Queue and settings persist across browser restarts. Light, dark or system theme.
-- Popup: quick add, add the current YouTube tab (optionally automatically), queue counts, recent downloads.
+- **Downloads** run in the helper: MP4 (H.264 + AAC, merged by FFmpeg), MP3 (128–320 kbps CBR with title/artist
+  tags), or the original streams. Progress, size, speed and time left come straight from yt-dlp and FFmpeg;
+  when a value isn't reported (e.g. while merging) the bar is indeterminate instead of guessed.
+- **Pause / Resume / Cancel.** Pause keeps the partial file and Resume continues from it. Cancel deletes it.
+  If the helper or browser stops mid-download, the item becomes *Paused* with the reason and resumes the same way.
+- **Concurrency.** Up to the *Simultaneous jobs* setting (1–5) run at once; the rest wait as *Queued*.
+  Failed jobs can be retried (resuming their partial files); finished ones can be downloaded again.
+- **Save to** any folder in your home folder or on an external drive (default `~/Downloads/TubeFlow`),
+  chosen with the macOS folder picker. Names come from the video title; existing files are never overwritten
+  (`Title (2).mp4`).
+- **History** records every finished or failed job with file name, size and location; **Open** and
+  **Show in Finder** go through the helper, and files you've moved or deleted are flagged.
+- Popup: quick add, add the current YouTube tab (optionally automatically), live progress of running jobs,
+  queue counts, recent downloads.
 
-**Not yet:** actually downloading and converting. There's no Download button until the engine exists (Stage 4),
-so nothing in the UI pretends to work. History fills in once downloads run.
+Pause is available while downloading; an MP3 conversion or the final merge (a few seconds) can be canceled
+but not paused.
 
 ## Requirements
 
@@ -76,10 +90,11 @@ If you move the project folder or change Node versions, run `npm run helper:inst
 | `npm run build` | Build helper (`desktop-helper/dist`) and extension (`extension/dist`) |
 | `npm run dev -w extension` | Rebuild the extension on change (reload it in `chrome://extensions`) |
 | `npm test` | Unit tests + helper protocol tests (spawns the real host over stdio) |
-| `TUBEFLOW_NETWORK_TESTS=1 npm test` | Also probes a real YouTube video |
+| `TUBEFLOW_NETWORK_TESTS=1 npm test` | Also runs real probes and downloads through the helper (MP4, MP3, pause/resume, cancel, concurrency, orphan cleanup) |
 | `npm run typecheck` | TypeScript across all packages |
 | `npm run verify:e2e` | Builds, then checks the Native Messaging bridge in Chromium against the real helper (`-- --no-network` skips YouTube, `-- --headed` to watch) |
 | `npm run e2e:ui` | Builds, then drives the dashboard and popup end to end (adds real videos, batches, playlist import, settings, themes, helper loss) |
+| `npm run e2e:downloads` | Builds, then downloads real videos through the UI: MP4, MP3 with pause/resume, cancel, concurrency, helper killed mid-download, History (files go to a temporary `.e2e-downloads/` folder) |
 
 The e2e run uses a throwaway browser profile and registers the helper inside that profile only.
 It needs Playwright's Chromium once: `npx playwright install chromium`.
@@ -89,12 +104,13 @@ It needs Playwright's Chromium once: `npx playwright install chromium`.
 ```
 shared/          protocol schemas, constants, URL parsing (used by both sides)
 extension/       MV3 extension: React + Vite + Tailwind
-  src/background   service worker, HelperClient (connectNative)
+  src/background   service worker: store + queue ops, metadata, JobRunner, HelperClient (connectNative)
   src/dashboard    full-page dashboard      src/popup   toolbar popup
   src/components   UI primitives            src/hooks, services, utils, types
 desktop-helper/  native messaging host
   src/             entrypoint, framing, handlers
-  processors/      yt-dlp, ffmpeg            services/  binary discovery
+  processors/      yt-dlp probe + download, ffmpeg conversion
+  services/        job manager, output paths, binaries, Finder/folder picker, orphan cleanup
   scripts/         install-host (register/unregister)
 scripts/         e2e verification, icon rendering
 docs/            architecture and limitations
@@ -106,11 +122,20 @@ docs/            architecture and limitations
 |---|---|
 | `nativeMessaging` | Talk to the desktop helper |
 | `storage` | Queue, history and settings |
-| `downloads`, `downloads.open` | Save files; open them and their folder from History |
 | `tabs` | Read the current tab's URL so the popup can offer to add it |
 | `clipboardRead` | The **Paste** button (⌘V always works without it) |
 
 No host permissions: titles come from YouTube's public oEmbed endpoint, which allows extension requests.
+No `downloads` permission either: the helper writes files itself, and Chrome's Downloads API can only see files
+the browser downloaded, so opening and revealing files also goes through the helper.
+
+**Outside the browser** the helper needs yt-dlp, FFmpeg/ffprobe and Deno (see Requirements), writes only to the
+folder you choose (plus a hidden `.tubeflow-partial` folder there for unfinished downloads), its log in
+`~/Library/Logs/TubeFlow/`, and a small list of its running child processes in
+`~/Library/Application Support/TubeFlow/` so a crashed helper's leftovers can be stopped next time.
+**Choose…** in Settings shows the standard macOS folder dialog. If you pick a folder macOS protects
+(Desktop, Documents, iCloud Drive, external drives), macOS may ask once whether Chrome may access it,
+because the helper runs as Chrome's child process.
 
 ## Troubleshooting
 
@@ -122,3 +147,9 @@ No host permissions: titles come from YouTube's public oEmbed endpoint, which al
 | *versions are incompatible* | `npm run build` and reload the extension |
 | A tool shows as missing in diagnostics | `brew install <tool>`, or set `TUBEFLOW_BIN_DIR` |
 | Probes fail with YouTube errors | `brew upgrade yt-dlp` — YouTube changes often break older versions |
+| Downloads fail with *Sign in to confirm you're not a bot* or *HTTP 403* | `brew upgrade yt-dlp deno`; YouTube is rate-limiting this network — wait and Retry (partial files are kept) |
+| *Choose a folder inside your home folder or on an external drive* | The helper only writes there; pick another folder in Settings |
+| Item says *Waiting for the desktop helper* | Click **Connect** in the banner above the queue (or Settings → Desktop helper) |
+
+After updating the code, run `npm run build` and reload the extension in `chrome://extensions`.
+The helper registration doesn't need to be redone.

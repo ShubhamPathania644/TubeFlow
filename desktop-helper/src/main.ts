@@ -1,28 +1,38 @@
 /**
  * TubeFlow native messaging host. Chrome starts this process when the extension calls
- * chrome.runtime.connectNative() and closes stdin when the port disconnects; the process then exits.
+ * chrome.runtime.connectNative() and closes stdin when the port disconnects; the process then exits,
+ * stopping any running jobs (their partial files stay, so they can be resumed).
  */
-import { HelperRequestSchema, type ErrorCode, type HelperResponse } from '@tubeflow/shared';
+import { HelperRequestSchema, type ErrorCode, type HelperEvent, type HelperResponse } from '@tubeflow/shared';
+import { JobManager } from '../services/jobs.ts';
+import { reapOrphans } from '../services/orphans.ts';
 import { killAllChildren } from '../utils/exec.ts';
 import { log } from '../utils/logger.ts';
-import { HandlerError, handlers } from './handlers.ts';
+import { createHandlers, HandlerError } from './handlers.ts';
 import { encodeFrame, FrameDecoder } from './nativeMessaging.ts';
 
 const decoder = new FrameDecoder();
 
-function send(msg: HelperResponse) {
+function write(msg: HelperResponse | HelperEvent) {
   let frame: Buffer;
   try {
     frame = encodeFrame(msg);
   } catch (e) {
+    if (!('id' in msg)) return log.error('Dropped oversized event', { event: msg.event });
     frame = encodeFrame({ id: msg.id, ok: false, error: { code: 'INTERNAL', message: (e as Error).message } });
   }
   process.stdout.write(frame);
 }
 
 function fail(id: string, code: ErrorCode, message: string) {
-  send({ id, ok: false, error: { code, message } });
+  write({ id, ok: false, error: { code, message } });
 }
+
+const reaped = reapOrphans();
+if (reaped.length) log.warn('Terminated processes left by a previous helper', { pids: reaped });
+
+const jobs = new JobManager(write);
+const handlers = createHandlers(jobs);
 
 async function handle(raw: string) {
   let json: unknown;
@@ -36,17 +46,16 @@ async function handle(raw: string) {
   if (!parsed.success) {
     const issue = parsed.error.issues[0];
     const isSource = issue?.message.includes('supported source');
-    log.warn('Rejected request', { id, issues: parsed.error.issues.map((i) => i.message) });
+    log.warn('Rejected request', { id, issues: parsed.error.issues.map((i) => `${i.path.join('.')}: ${i.message}`) });
     return fail(id, isSource ? 'UNSUPPORTED_SOURCE' : 'BAD_REQUEST', issue?.message ?? 'Invalid request');
   }
 
   const req = parsed.data;
   const started = Date.now();
   try {
-    // The discriminated union guarantees the handler matches the request type.
     const result = await (handlers[req.type] as (r: typeof req) => Promise<unknown>)(req);
-    log.info(`${req.type} ok`, { id, ms: Date.now() - started });
-    send({ id, ok: true, result });
+    if (req.type !== 'pathsExist') log.info(`${req.type} ok`, { id, ms: Date.now() - started });
+    write({ id, ok: true, result });
   } catch (e) {
     const err = e as Error & { code?: ErrorCode };
     const code: ErrorCode = e instanceof HandlerError ? e.code : (err.code ?? 'INTERNAL');
@@ -68,7 +77,7 @@ process.stdin.on('data', (chunk: Buffer) => {
 });
 
 process.stdin.on('end', () => {
-  log.info('Chrome closed the connection');
+  log.info('Chrome closed the connection', { activeJobs: jobs.active });
   shutdown(0);
 });
 

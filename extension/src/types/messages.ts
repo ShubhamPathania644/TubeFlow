@@ -49,6 +49,10 @@ export type UiRequest =
   | { kind: 'queue:setOutput'; ids: string[]; output: Partial<OutputSettings> }
   | { kind: 'queue:retry'; ids: string[] }
   | { kind: 'queue:clearFinished' }
+  | { kind: 'jobs:start'; ids: string[] }
+  | { kind: 'jobs:pause'; ids: string[] }
+  | { kind: 'jobs:cancel'; ids: string[] }
+  | { kind: 'jobs:retryUrl'; url: string }
   | { kind: 'batch:remove'; id: string; removeItems: boolean }
   | { kind: 'settings:update'; patch: Partial<Settings> }
   | { kind: 'history:clear' }
@@ -65,6 +69,10 @@ export interface UiResponses {
   'queue:setOutput': { updated: number };
   'queue:retry': { retried: number };
   'queue:clearFinished': { removed: number };
+  'jobs:start': { queued: number };
+  'jobs:pause': { paused: number; errors: string[] };
+  'jobs:cancel': { canceled: number };
+  'jobs:retryUrl': { queued: boolean; added: boolean };
   'batch:remove': { removed: number };
   'settings:update': Settings;
   'history:clear': { removed: number };

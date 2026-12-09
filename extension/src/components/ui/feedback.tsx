@@ -17,6 +17,15 @@ export function ProgressBar({ value, tone = 'accent', className = '' }: { value:
   );
 }
 
+/** For work that is genuinely happening but has no measurable total (e.g. merging). Not a progress estimate. */
+export function ActivityBar({ className = '' }: { className?: string }) {
+  return (
+    <div className={`relative h-1 overflow-hidden rounded-full bg-fg/[0.08] ${className}`} role="progressbar" aria-busy="true" aria-label="Working">
+      <div className="absolute inset-y-0 w-1/3 rounded-full bg-accent/70 animate-activity" />
+    </div>
+  );
+}
+
 export function EmptyState({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
   return (
     <div className="flex flex-col items-center justify-center px-6 py-16 text-center animate-fade-in">

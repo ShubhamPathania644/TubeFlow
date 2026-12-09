@@ -85,7 +85,7 @@ export function App({ initial }: { initial: PersistedState }) {
                 onImportPlaylist={(url) => navigate({ view: 'batches', importUrl: url })}
               />
             )}
-            {route.view === 'history' && <HistoryPage state={state} />}
+            {route.view === 'history' && <HistoryPage state={state} helper={helper} />}
             {route.view === 'settings' && <SettingsPage state={state} helper={helper} />}
           </main>
         </div>

@@ -21,8 +21,9 @@ describe('native messaging host', () => {
 
   it('rejects malformed JSON, unknown types and extra fields without crashing', async () => {
     host = new HostClient();
+    const nextReply = host.next();
     host.sendRaw(Buffer.from('{not json'));
-    expect(await host.next()).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
+    expect(await nextReply).toMatchObject({ ok: false, error: { code: 'BAD_REQUEST' } });
     expect(await host.request({ id: 'x', type: 'rm -rf' })).toMatchObject({ id: 'x', ok: false, error: { code: 'BAD_REQUEST' } });
     expect(await host.request({ id: 'y', type: 'diagnostics', extra: 1 })).toMatchObject({ id: 'y', ok: false, error: { code: 'BAD_REQUEST' } });
     // still alive afterwards

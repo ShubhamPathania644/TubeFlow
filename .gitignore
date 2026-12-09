@@ -6,6 +6,7 @@ coverage/
 test-results/
 playwright-report/
 .e2e-profile*/
+.e2e-downloads/
 
 # Private signing key — never commit. Public key lives in extension/manifest.json.
 keys/*

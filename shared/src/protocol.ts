@@ -9,17 +9,41 @@ import { z } from 'zod';
 import { isAllowedSourceUrl } from './urls.ts';
 
 const RequestId = z.string().min(1).max(64);
+const JobId = z.string().regex(/^[0-9a-f-]{36}$/, 'jobId must be a UUID');
+const AbsPath = z.string().min(1).max(1024).startsWith('/', 'Path must be absolute');
+const AllowedUrl = z.string().max(2048).refine(isAllowedSourceUrl, 'URL is not from a supported source');
+
+export const OutputSettingsSchema = z
+  .object({
+    type: z.enum(['mp4', 'mp3', 'original']),
+    videoQuality: z.enum(['360p', '480p', '720p', '1080p', 'best']),
+    audioBitrate: z.union([z.literal(128), z.literal(192), z.literal(256), z.literal(320)]),
+  })
+  .strict();
 
 export const HelperRequestSchema = z.discriminatedUnion('type', [
   z.object({ id: RequestId, type: z.literal('hello'), protocolVersion: z.number().int() }).strict(),
   z.object({ id: RequestId, type: z.literal('diagnostics') }).strict(),
+  z.object({ id: RequestId, type: z.literal('probe'), url: AllowedUrl }).strict(),
   z
     .object({
       id: RequestId,
-      type: z.literal('probe'),
-      url: z.string().max(2048).refine(isAllowedSourceUrl, 'URL is not from a supported source'),
+      type: z.literal('startJob'),
+      jobId: JobId,
+      url: AllowedUrl,
+      title: z.string().max(500),
+      artist: z.string().max(300).nullable(),
+      durationSec: z.number().positive().max(7 * 24 * 3600).nullable(),
+      output: OutputSettingsSchema,
+      outputDir: AbsPath.nullable(),
     })
     .strict(),
+  z.object({ id: RequestId, type: z.literal('pauseJob'), jobId: JobId }).strict(),
+  z.object({ id: RequestId, type: z.literal('cancelJob'), jobId: JobId, outputDir: AbsPath.nullable() }).strict(),
+  z.object({ id: RequestId, type: z.literal('openPath'), path: AbsPath, reveal: z.boolean() }).strict(),
+  z.object({ id: RequestId, type: z.literal('pathsExist'), paths: z.array(AbsPath).max(500) }).strict(),
+  z.object({ id: RequestId, type: z.literal('chooseFolder'), current: AbsPath.nullable() }).strict(),
+  z.object({ id: RequestId, type: z.literal('resolveOutputDir'), outputDir: AbsPath.nullable() }).strict(),
 ]);
 export type HelperRequest = z.infer<typeof HelperRequestSchema>;
 export type HelperRequestType = HelperRequest['type'];
@@ -29,6 +53,10 @@ export const ErrorCodeSchema = z.enum([
   'PROTOCOL_MISMATCH',
   'UNSUPPORTED_SOURCE',
   'BINARY_MISSING',
+  'BUSY',
+  'NOT_FOUND',
+  'INVALID_PATH',
+  'NOT_PAUSABLE',
   'PROCESS_FAILED',
   'TIMEOUT',
   'INTERNAL',
@@ -113,11 +141,51 @@ export const ProbeResultSchema = z.discriminatedUnion('kind', [
 ]);
 export type ProbeResult = z.infer<typeof ProbeResultSchema>;
 
+export interface OutputDirInfo {
+  path: string;
+  isDefault: boolean;
+  exists: boolean;
+  writable: boolean;
+}
+
 export interface ResultMap {
   hello: HelloResult;
   diagnostics: DiagnosticsResult;
   probe: ProbeResult;
+  startJob: { accepted: true; resumed: boolean };
+  pauseJob: { pausing: true };
+  cancelJob: { canceled: true; wasRunning: boolean };
+  openPath: { opened: true };
+  pathsExist: { exists: Record<string, boolean> };
+  chooseFolder: { path: string | null };
+  resolveOutputDir: OutputDirInfo;
 }
+
+// ── Events: unsolicited helper → extension messages about running jobs ─────
+
+export const JobPhaseSchema = z.enum(['downloading', 'merging', 'converting']);
+export type JobPhase = z.infer<typeof JobPhaseSchema>;
+
+const num = z.number().finite().nullable();
+
+export const HelperEventSchema = z.discriminatedUnion('event', [
+  z.object({
+    event: z.literal('jobProgress'),
+    jobId: z.string(),
+    phase: JobPhaseSchema,
+    /** 0..1 from real byte counts / ffmpeg time; null when the source doesn't report a total. */
+    progress: num,
+    bytesDone: num,
+    bytesTotal: num,
+    speed: num, // bytes/s
+    eta: num, // seconds
+  }),
+  z.object({ event: z.literal('jobDone'), jobId: z.string(), path: z.string(), fileName: z.string(), sizeBytes: z.number() }),
+  z.object({ event: z.literal('jobFailed'), jobId: z.string(), code: ErrorCodeSchema, message: z.string() }),
+  z.object({ event: z.literal('jobPaused'), jobId: z.string() }),
+  z.object({ event: z.literal('jobCanceled'), jobId: z.string() }),
+]);
+export type HelperEvent = z.infer<typeof HelperEventSchema>;
 
 export type HelperResponse<T = unknown> =
   | { id: string; ok: true; result: T }

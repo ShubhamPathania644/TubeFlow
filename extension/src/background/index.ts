@@ -1,6 +1,7 @@
 import { ACTIVE_STATUSES } from '../types/models.ts';
 import type { BackgroundEvent, Envelope, UiRequest, UiResponses } from '../types/messages.ts';
 import { HelperClient } from './helperClient.ts';
+import { JobRunner } from './jobs.ts';
 import { MetadataWorker } from './metadata.ts';
 import * as ops from './queueOps.ts';
 import { Store } from './store.ts';
@@ -8,19 +9,35 @@ import { Store } from './store.ts';
 const store = new Store(chrome.storage.local);
 const ctx = () => ({ now: Date.now(), newId: () => crypto.randomUUID() });
 
-const helper = new HelperClient((status) => {
-  const msg: BackgroundEvent = { kind: 'helper:status', status };
-  chrome.runtime.sendMessage(msg).catch(() => {}); // no open page is normal
-  if (status.state === 'connected') metadata.kick();
-});
-const metadata = new MetadataWorker(store, helper);
+const helper = new HelperClient(
+  (status) => {
+    const msg: BackgroundEvent = { kind: 'helper:status', status };
+    chrome.runtime.sendMessage(msg).catch(() => {}); // no open page is normal
+    jobs.onHelperStatus(status);
+    if (status.state === 'connected') metadata.kick();
+  },
+  (event) => jobs.onEvent(event),
+  () => jobs.isBusy(),
+);
+const jobs = new JobRunner(store, helper);
+const metadata = new MetadataWorker(store, helper, () => void jobs.pump());
 
 type Handlers = { [K in UiRequest['kind']]: (msg: Extract<UiRequest, { kind: K }>) => Promise<UiResponses[K]> | UiResponses[K] };
+
+/** Job ids that disappear in an update (item removed, output changed) have partial files to discard. */
+async function withDiscard<R>(fn: () => Promise<R>): Promise<R> {
+  const before = new Set((await store.get()).items.flatMap((i) => (i.jobId && i.status !== 'completed' ? [i.jobId] : [])));
+  const r = await fn();
+  const after = new Set((await store.get()).items.flatMap((i) => (i.jobId ? [i.jobId] : [])));
+  void jobs.discardJobs([...before].filter((id) => !after.has(id)));
+  return r;
+}
 
 const handlers: Handlers = {
   'helper:getStatus': () => helper.status,
   'helper:connect': () => helper.connect(),
   'helper:disconnect': () => {
+    if (jobs.isBusy()) throw new Error('Downloads are running. Pause or cancel them before disconnecting the helper.');
     helper.disconnect();
     return helper.status;
   },
@@ -35,18 +52,39 @@ const handlers: Handlers = {
     metadata.kick();
     return r;
   },
-  'queue:remove': (m) => store.update((s) => ops.removeItems(s, m.ids)),
-  'queue:setOutput': (m) => store.update((s) => ops.setOutput(s, m.ids, m.output, ctx())),
+  'queue:remove': (m) => withDiscard(() => store.update((s) => ops.removeItems(s, m.ids))),
+  'queue:setOutput': (m) => withDiscard(() => store.update((s) => ops.setOutput(s, m.ids, m.output, ctx()))),
   'queue:retry': async (m) => {
     const r = await store.update((s) => ops.retryItems(s, m.ids, ctx()));
     metadata.kick();
+    void jobs.pump();
     return r;
   },
   'queue:clearFinished': () => store.update((s) => ops.clearFinished(s)),
-  'batch:remove': (m) => store.update((s) => ops.removeBatch(s, m.id, m.removeItems)),
-  'settings:update': (m) => store.update((s) => ops.updateSettings(s, m.patch)),
+  'batch:remove': (m) => withDiscard(() => store.update((s) => ops.removeBatch(s, m.id, m.removeItems))),
+  'settings:update': async (m) => {
+    const r = await store.update((s) => ops.updateSettings(s, m.patch));
+    if (m.patch.maxConcurrent !== undefined) void jobs.pump();
+    return r;
+  },
   'history:clear': () => store.update((s) => ops.clearHistory(s)),
   'history:remove': (m) => store.update((s) => ops.removeHistory(s, m.ids)),
+  'jobs:start': (m) => jobs.start(m.ids),
+  'jobs:pause': (m) => jobs.pause(m.ids),
+  'jobs:cancel': (m) => jobs.cancel(m.ids),
+  'jobs:retryUrl': async (m) => {
+    let item = (await store.get()).items.find((i) => i.url === m.url);
+    let added = false;
+    if (!item) {
+      const r = await store.update((s) => ops.addUrls(s, [m.url], undefined, ctx()));
+      added = r.added.length > 0;
+      metadata.kick();
+      item = (await store.get()).items.find((i) => i.id === r.added[0]);
+    }
+    if (!item) return { queued: false, added };
+    const r = await jobs.start([item.id]);
+    return { queued: r.queued > 0, added };
+  },
 };
 
 chrome.runtime.onMessage.addListener((msg: UiRequest, sender, sendResponse) => {
@@ -66,7 +104,7 @@ chrome.runtime.onMessage.addListener((msg: UiRequest, sender, sendResponse) => {
   return true;
 });
 
-// Toolbar badge: items still to do (not finished, not unavailable).
+// Toolbar badge: items waiting or in progress.
 async function refreshBadge() {
   const { items } = await store.get();
   const n = items.filter((i) => i.status === 'ready' || i.status === 'loading' || ACTIVE_STATUSES.includes(i.status)).length;
@@ -78,6 +116,7 @@ chrome.storage.onChanged.addListener((changes, area) => {
 chrome.action.setBadgeBackgroundColor({ color: '#0A84FF' }).catch(() => {});
 chrome.action.setBadgeTextColor?.({ color: '#FFFFFF' }).catch(() => {});
 
-// Resume metadata lookups interrupted by a service-worker shutdown.
-void refreshBadge();
+// Startup: anything that was running belonged to the previous worker's helper; make it resumable,
+// resume queued work, and finish interrupted metadata lookups.
+void jobs.recoverAfterRestart().then(refreshBadge);
 metadata.kick();

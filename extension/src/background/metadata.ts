@@ -8,6 +8,7 @@
  */
 import { normalizeOutput, type ProbeResult } from '@tubeflow/shared';
 import type { QueueItem } from '../types/models.ts';
+import { readyStatus } from './queueOps.ts';
 import type { HelperClient } from './helperClient.ts';
 import type { Store } from './store.ts';
 
@@ -41,6 +42,8 @@ export class MetadataWorker {
   constructor(
     private readonly store: Store,
     private readonly helper: HelperClient,
+    /** Called when an item may have become queued (auto-start after loading). */
+    private readonly onReady: () => void = () => {},
   ) {}
 
   /** Look for work and start as much as concurrency allows. Safe to call often. */
@@ -93,7 +96,7 @@ export class MetadataWorker {
     if (current.metaSource === 'none') {
       const o = await fetchOEmbed(current.videoId);
       if (!o.ok && (o.kind === 'missing' || (o.kind === 'network' && !this.helperUsable()))) {
-        await this.patch(current.id, (i) => ({ ...i, title: i.title || `YouTube video ${i.videoId}`, status: 'unavailable', statusMessage: o.message }));
+        await this.patch(current.id, (i) => ({ ...i, title: i.title || `YouTube video ${i.videoId}`, status: 'unavailable', statusMessage: o.message, autoStart: false }));
         return;
       }
       current = { ...current, ...(o.ok ? { title: o.title, channel: o.channel } : {}), metaSource: 'oembed' };
@@ -119,14 +122,18 @@ export class MetadataWorker {
             sizeEstimates: p.sizeEstimates,
             metaSource: 'helper',
             output: normalizeOutput(i.output, info),
-            status: p.isLive ? 'unavailable' : i.status === 'loading' ? 'ready' : i.status,
-            statusMessage: p.isLive ? 'Live streams can’t be processed until the broadcast has ended.' : null,
+            ...(p.isLive
+              ? { status: 'unavailable' as const, statusMessage: 'Live streams can’t be processed until the broadcast has ended.', autoStart: false }
+              : i.status === 'loading'
+                ? { ...readyStatus(i, { now: Date.now(), newId: () => crypto.randomUUID() }), statusMessage: null }
+                : { statusMessage: null }),
           };
         });
+        this.onReady();
         return;
       }
       if (r.error.code === 'PROCESS_FAILED' || r.error.code === 'UNSUPPORTED_SOURCE') {
-        await this.patch(current.id, (i) => ({ ...i, title: i.title || `YouTube video ${i.videoId}`, status: 'unavailable', statusMessage: cleanProbeError(r.error.message) }));
+        await this.patch(current.id, (i) => ({ ...i, title: i.title || `YouTube video ${i.videoId}`, status: 'unavailable', statusMessage: cleanProbeError(r.error.message), autoStart: false }));
         return;
       }
       // Helper missing, timed out or disconnected: keep the oEmbed details and let the item be used.
@@ -135,7 +142,8 @@ export class MetadataWorker {
     await this.patch(current.id, (i) => ({
       ...i,
       title: i.title || `YouTube video ${i.videoId}`,
-      status: i.status === 'loading' ? 'ready' : i.status,
+      ...(i.status === 'loading' ? readyStatus(i, { now: Date.now(), newId: () => crypto.randomUUID() }) : {}),
     }));
+    this.onReady();
   }
 }

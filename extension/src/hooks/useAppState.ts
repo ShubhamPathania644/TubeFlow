@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { DEFAULT_SETTINGS, STORAGE_KEYS, type PersistedState } from '../types/models.ts';
+import { DEFAULT_SETTINGS, ITEM_DEFAULTS, STORAGE_KEYS, type PersistedState, type QueueItem } from '../types/models.ts';
 
 function fromRaw(raw: Record<string, unknown>): PersistedState {
   return {
-    items: (raw[STORAGE_KEYS.items] as PersistedState['items']) ?? [],
+    items: ((raw[STORAGE_KEYS.items] as QueueItem[] | undefined) ?? []).map((i) => ({ ...ITEM_DEFAULTS, ...i })),
     batches: (raw[STORAGE_KEYS.batches] as PersistedState['batches']) ?? [],
     history: (raw[STORAGE_KEYS.history] as PersistedState['history']) ?? [],
     settings: { ...DEFAULT_SETTINGS, ...((raw[STORAGE_KEYS.settings] as object | undefined) ?? {}) },
@@ -29,7 +29,12 @@ export function useAppState(initial: PersistedState | null = null): PersistedSta
         for (const [k, c] of Object.entries(changes)) {
           const field = keyToField[k];
           if (!field) continue;
-          const value = field === 'settings' ? { ...DEFAULT_SETTINGS, ...(c.newValue ?? {}) } : (c.newValue ?? []);
+          const value =
+            field === 'settings'
+              ? { ...DEFAULT_SETTINGS, ...(c.newValue ?? {}) }
+              : field === 'items'
+                ? ((c.newValue as QueueItem[] | undefined) ?? []).map((i) => ({ ...ITEM_DEFAULTS, ...i }))
+                : (c.newValue ?? []);
           next = { ...next, [field]: value };
         }
         return next;

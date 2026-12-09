@@ -3,7 +3,7 @@
  * mutations one at a time so concurrent messages can't lose each other's changes.
  * Pages read the same keys from chrome.storage.local and subscribe to onChanged.
  */
-import { DEFAULT_SETTINGS, STORAGE_KEYS, type PersistedState } from '../types/models.ts';
+import { DEFAULT_SETTINGS, ITEM_DEFAULTS, STORAGE_KEYS, type PersistedState, type QueueItem } from '../types/models.ts';
 
 export interface StorageArea {
   get(keys: string[]): Promise<Record<string, unknown>>;
@@ -20,11 +20,16 @@ export class Store {
     if (this.state) return this.state;
     const raw = await this.area.get(Object.values(STORAGE_KEYS));
     this.state = {
-      items: Array.isArray(raw[STORAGE_KEYS.items]) ? (raw[STORAGE_KEYS.items] as PersistedState['items']) : [],
+      items: Array.isArray(raw[STORAGE_KEYS.items]) ? (raw[STORAGE_KEYS.items] as QueueItem[]).map((i) => ({ ...ITEM_DEFAULTS, ...i })) : [],
       batches: Array.isArray(raw[STORAGE_KEYS.batches]) ? (raw[STORAGE_KEYS.batches] as PersistedState['batches']) : [],
       history: Array.isArray(raw[STORAGE_KEYS.history]) ? (raw[STORAGE_KEYS.history] as PersistedState['history']) : [],
       settings: { ...DEFAULT_SETTINGS, ...((raw[STORAGE_KEYS.settings] as object | undefined) ?? {}) },
     };
+    return this.state;
+  }
+
+  /** Last loaded state without waiting for pending writes (for synchronous checks). */
+  peek(): PersistedState | null {
     return this.state;
   }
 

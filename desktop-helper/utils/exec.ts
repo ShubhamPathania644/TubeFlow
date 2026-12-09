@@ -1,28 +1,61 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
 import { delimiter } from 'node:path';
+import { forgetChild, rememberChild } from '../services/orphans.ts';
 
 /**
  * Chrome launches native hosts with launchd's minimal PATH, so Homebrew locations are added
  * explicitly. yt-dlp also needs this to find ffmpeg and a JS runtime (deno).
+ * PYTHONUNBUFFERED: without it yt-dlp's progress lines sit in a pipe buffer until exit.
  */
 export const EXTRA_BIN_DIRS = ['/opt/homebrew/bin', '/usr/local/bin'];
 
 export function childEnv(): NodeJS.ProcessEnv {
   const parts = [...EXTRA_BIN_DIRS, ...(process.env.PATH ?? '').split(delimiter)].filter(Boolean);
-  return { ...process.env, PATH: [...new Set(parts)].join(delimiter) };
+  return { ...process.env, PATH: [...new Set(parts)].join(delimiter), PYTHONUNBUFFERED: '1' };
 }
 
 const running = new Set<ChildProcess>();
 
+/**
+ * Spawn a child in its own process group (so yt-dlp's ffmpeg sub-processes can be signalled together),
+ * tracked for cleanup on exit and recorded on disk so a crashed helper's orphans are reaped next start.
+ */
+export function spawnTracked(cmd: string, args: string[], opts: SpawnOptions = {}): ChildProcess {
+  const child = spawn(cmd, args, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'], detached: true, ...opts });
+  running.add(child);
+  if (child.pid) rememberChild(child.pid);
+  child.on('exit', () => {
+    running.delete(child);
+    if (child.pid) forgetChild(child.pid);
+  });
+  child.on('error', () => running.delete(child));
+  return child;
+}
+
+/** Signal a tracked child's whole process group. */
+export function signalGroup(child: ChildProcess, signal: NodeJS.Signals) {
+  if (!child.pid || child.exitCode !== null) return;
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    try {
+      child.kill(signal);
+    } catch {
+      /* gone */
+    }
+  }
+}
+
 /** Kill every child we started. Called when Chrome disconnects so no orphan processes remain. */
 export function killAllChildren() {
-  for (const c of running) c.kill('SIGTERM');
+  for (const c of running) signalGroup(c, 'SIGTERM');
 }
 
 export interface RunOptions {
   timeoutMs: number;
   maxOutputBytes?: number;
   onStdoutLine?: (line: string) => void;
+  onSpawn?: (child: ChildProcess) => void;
 }
 
 export interface RunResult {
@@ -36,8 +69,8 @@ export interface RunResult {
 export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunResult> {
   const max = opts.maxOutputBytes ?? 16 * 1024 * 1024;
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { env: childEnv(), stdio: ['ignore', 'pipe', 'pipe'] });
-    running.add(child);
+    const child = spawnTracked(cmd, args);
+    opts.onSpawn?.(child);
     const out: Buffer[] = [];
     const err: Buffer[] = [];
     let outLen = 0;
@@ -47,10 +80,10 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
 
     const timer = setTimeout(() => {
       timedOut = true;
-      child.kill('SIGKILL');
+      signalGroup(child, 'SIGKILL');
     }, opts.timeoutMs);
 
-    child.stdout.on('data', (b: Buffer) => {
+    child.stdout!.on('data', (b: Buffer) => {
       if (outLen < max) {
         out.push(b);
         outLen += b.length;
@@ -64,7 +97,7 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
         }
       }
     });
-    child.stderr.on('data', (b: Buffer) => {
+    child.stderr!.on('data', (b: Buffer) => {
       if (errLen < max) {
         err.push(b);
         errLen += b.length;
@@ -72,20 +105,13 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
     });
     child.on('error', (e) => {
       clearTimeout(timer);
-      running.delete(child);
       reject(e);
     });
     child.on('close', (code, signal) => {
       clearTimeout(timer);
-      running.delete(child);
+      if (lineBuf && opts.onStdoutLine) opts.onStdoutLine(lineBuf.trimEnd());
       if (outLen >= max) return reject(new Error(`${cmd} produced more than ${max} bytes of output`));
-      resolve({
-        code,
-        signal,
-        stdout: Buffer.concat(out).toString('utf8'),
-        stderr: Buffer.concat(err).toString('utf8'),
-        timedOut,
-      });
+      resolve({ code, signal, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), timedOut });
     });
   });
 }
@@ -94,5 +120,8 @@ export function run(cmd: string, args: string[], opts: RunOptions): Promise<RunR
 export function lastErrorLine(stderr: string): string {
   const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
   const err = [...lines].reverse().find((l) => /^ERROR:/i.test(l));
-  return (err ?? lines.at(-1) ?? 'Unknown error').replace(/^ERROR:\s*/i, '').slice(0, 500);
+  return (err ?? lines.at(-1) ?? 'Unknown error')
+    .replace(/^ERROR:\s*/i, '')
+    .replace(/^\[[^\]]+\]\s*[A-Za-z0-9_-]{11}:\s*/, '')
+    .slice(0, 500);
 }

@@ -1,27 +1,75 @@
 import {
+  describeOutput,
   estimateSize,
   supportedQualities,
   supportedTypes,
   type OutputSettings,
   type OutputType,
   type VideoQuality,
-  describeOutput,
 } from '@tubeflow/shared';
-import { ExternalLink, Inbox, Layers, RotateCw, Trash2, X } from 'lucide-react';
+import { ArrowDownToLine, ExternalLink, FolderOpen, Inbox, Layers, Pause, Play, PlugZap, RotateCw, Square, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { AddMediaBar } from '../components/AddMediaBar.tsx';
+import { ItemProgressBar, progressText } from '../components/ItemProgress.tsx';
 import { mergeOutputs, OutputConfigurator } from '../components/OutputConfigurator.tsx';
 import { StatusPill } from '../components/StatusPill.tsx';
 import { Thumb } from '../components/Thumb.tsx';
 import { Button, Checkbox, EmptyState, IconButton, ProgressBar, useToast } from '../components/ui/index.ts';
-import { request } from '../services/backgroundApi.ts';
+import { backgroundApi, request } from '../services/backgroundApi.ts';
 import type { HelperStatus } from '../types/messages.ts';
 import type { Batch, PersistedState, QueueItem } from '../types/models.ts';
+import { idsFor, itemActions } from '../utils/actions.ts';
 import { formatBytes, formatDuration, plural } from '../utils/format.ts';
 import { overallProgress, summarize } from '../utils/summary.ts';
 
-const RETRYABLE = new Set(['unavailable', 'failed', 'canceled']);
 const intersect = <T,>(lists: T[][]): T[] => (lists.length ? lists.reduce((a, b) => a.filter((x) => b.includes(x))) : []);
+
+/** Job + queue commands with toasts for outcomes and errors. */
+function useCommands() {
+  const toast = useToast();
+  const wrap =
+    <A extends unknown[]>(fn: (...a: A) => Promise<string | null>) =>
+    async (...a: A) => {
+      try {
+        const msg = await fn(...a);
+        if (msg) toast(msg, 'info');
+      } catch (e) {
+        toast((e as Error).message, 'bad');
+      }
+    };
+  return {
+    download: wrap(async (ids: string[]) => {
+      const r = await request({ kind: 'jobs:start', ids });
+      return r.queued ? `Queued ${plural(r.queued, 'download')}` : null;
+    }),
+    pause: wrap(async (ids: string[]) => {
+      const r = await request({ kind: 'jobs:pause', ids });
+      if (r.errors.length) throw new Error(r.errors.join(' · '));
+      return null;
+    }),
+    cancel: wrap(async (ids: string[]) => {
+      const r = await request({ kind: 'jobs:cancel', ids });
+      return r.canceled ? `Canceled ${plural(r.canceled, 'item')}` : null;
+    }),
+    retry: wrap(async (ids: string[]) => {
+      const r = await request({ kind: 'queue:retry', ids });
+      return r.retried ? `Retrying ${plural(r.retried, 'item')}` : null;
+    }),
+    remove: wrap(async (ids: string[]) => {
+      const r = await request({ kind: 'queue:remove', ids });
+      return `Removed ${plural(r.removed, 'item')}`;
+    }),
+    clearFinished: wrap(async () => {
+      const r = await request({ kind: 'queue:clearFinished' });
+      return `Cleared ${plural(r.removed, 'finished item')}`;
+    }),
+    open: wrap(async (path: string, reveal: boolean) => {
+      const r = await backgroundApi.call({ type: 'openPath', path, reveal });
+      if (!r.ok) throw new Error(r.error.message);
+      return null;
+    }),
+  };
+}
 
 export function QueuePage({
   state,
@@ -38,18 +86,27 @@ export function QueuePage({
   onClearBatch: () => void;
   onImportPlaylist: (url: string) => void;
 }) {
-  const toast = useToast();
+  const cmd = useCommands();
   const items = useMemo(() => (batch ? state.items.filter((i) => i.batchId === batch.id) : state.items), [state.items, batch]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
+  const helperConnected = helper?.state === 'connected';
 
-  // Drop selections for items that no longer exist (removed elsewhere, e.g. from the popup).
   const sel = useMemo(() => items.filter((i) => selected.has(i.id)), [items, selected]);
   useEffect(() => {
     if (selectAllToken) setSelected(new Set(items.map((i) => i.id)));
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only when a "select batch" navigation happens
   }, [selectAllToken]);
 
+  const toggle = (id: string) => {
+    anchor.current = id;
+    setSelected((s) => {
+      const n = new Set(s);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  };
   const clickRow = (e: MouseEvent, item: QueueItem) => {
     if (e.shiftKey && anchor.current) {
       const a = items.findIndex((i) => i.id === anchor.current);
@@ -62,31 +119,12 @@ export function QueuePage({
     if (e.metaKey || e.ctrlKey) toggle(item.id);
     else setSelected(new Set([item.id]));
   };
-  const toggle = (id: string) => {
-    anchor.current = id;
-    setSelected((s) => {
-      const n = new Set(s);
-      if (n.has(id)) n.delete(id);
-      else n.add(id);
-      return n;
-    });
-  };
   const allSelected = items.length > 0 && sel.length === items.length;
 
-  const remove = async (ids: string[]) => {
-    const r = await request({ kind: 'queue:remove', ids });
-    toast(`Removed ${plural(r.removed, 'item')}`, 'info');
+  const removeSel = async (ids: string[]) => {
+    await cmd.remove(ids);
     setSelected(new Set());
   };
-  const retry = async (ids: string[]) => {
-    const r = await request({ kind: 'queue:retry', ids });
-    if (r.retried) toast(`Retrying ${plural(r.retried, 'item')}`, 'info');
-  };
-  const clearFinished = async () => {
-    const r = await request({ kind: 'queue:clearFinished' });
-    toast(`Cleared ${plural(r.removed, 'finished item')}`, 'info');
-  };
-
   const onKeyDown = (e: KeyboardEvent) => {
     if ((e.target as HTMLElement).closest('input, textarea, select')) return;
     if ((e.metaKey || e.ctrlKey) && e.key === 'a') {
@@ -94,13 +132,24 @@ export function QueuePage({
       setSelected(new Set(items.map((i) => i.id)));
     } else if ((e.key === 'Backspace' || e.key === 'Delete') && sel.length) {
       e.preventDefault();
-      void remove(sel.map((i) => i.id));
+      const ids = idsFor(sel, 'remove');
+      if (ids.length) void removeSel(ids);
     } else if (e.key === 'Escape') setSelected(new Set());
   };
 
-  const retryable = (sel.length ? sel : items).filter((i) => RETRYABLE.has(i.status));
+  const scope = sel.length ? sel : items;
+  const can = {
+    download: idsFor(scope, 'download'),
+    pause: idsFor(sel, 'pause'),
+    resume: idsFor(sel, 'resume'),
+    cancel: idsFor(sel, 'cancel'),
+    retry: idsFor(scope, 'retry'),
+    remove: idsFor(sel, 'remove'),
+  };
   const finished = items.filter((i) => i.status === 'completed' || i.status === 'canceled').length;
   const summary = summarize(items);
+  const waiting = state.items.filter((i) => i.status === 'queued').length;
+  const running = state.items.filter((i) => i.status === 'downloading' || i.status === 'converting').length;
 
   return (
     <div className="flex min-h-0 flex-1">
@@ -108,6 +157,15 @@ export function QueuePage({
         <div className="border-b border-line px-5 pb-3 pt-4">
           <AddMediaBar onImportPlaylist={onImportPlaylist} />
         </div>
+
+        {waiting > 0 && helper?.state === 'error' && (
+          <div className="flex items-center gap-3 border-b border-line bg-warn/[0.08] px-5 py-2 text-[12.5px]" data-testid="waiting-banner">
+            <PlugZap className="size-4 shrink-0 text-warn" />
+            <span>{plural(waiting, 'download')} waiting for the desktop helper.</span>
+            <Button size="sm" className="ml-auto" onClick={() => backgroundApi.connectHelper()}>Connect</Button>
+            <a href="#/settings" className="text-[12px] text-accent hover:underline">Details</a>
+          </div>
+        )}
 
         {batch && (
           <div className="flex items-center gap-4 border-b border-line bg-fg/[0.02] px-5 py-2.5" data-testid="batch-summary">
@@ -133,16 +191,20 @@ export function QueuePage({
           <span className="ml-1 text-[12px] text-muted" data-testid="queue-count">
             {sel.length ? `${sel.length} of ${plural(items.length, 'item')} selected` : plural(items.length, 'item')}
           </span>
+          {(running > 0 || waiting > 0) && !sel.length && (
+            <span className="text-[12px] text-muted" data-testid="activity">· {running} running{waiting ? `, ${waiting} queued` : ''} · up to {state.settings.maxConcurrent} at once</span>
+          )}
           <span className="ml-auto flex items-center gap-1">
-            {retryable.length > 0 && (
-              <Button variant="ghost" size="sm" onClick={() => retry(retryable.map((i) => i.id))} data-testid="retry">
-                <RotateCw className="size-3" /> Retry {retryable.length > 1 ? retryable.length : ''}
-              </Button>
-            )}
-            {!sel.length && finished > 0 && <Button variant="ghost" size="sm" onClick={clearFinished}>Clear finished</Button>}
-            {sel.length > 0 && (
-              <Button variant="danger" size="sm" onClick={() => remove(sel.map((i) => i.id))} data-testid="remove-selected">
-                <Trash2 className="size-3" /> Remove {sel.length}
+            {can.retry.length > 0 && <Button variant="ghost" size="sm" onClick={() => cmd.retry(can.retry)} data-testid="retry"><RotateCw className="size-3" />Retry{can.retry.length > 1 ? ` ${can.retry.length}` : ''}</Button>}
+            {can.pause.length > 0 && <Button variant="ghost" size="sm" onClick={() => cmd.pause(can.pause)} data-testid="pause"><Pause className="size-3" />Pause</Button>}
+            {can.resume.length > 0 && <Button variant="ghost" size="sm" onClick={() => cmd.download(can.resume)} data-testid="resume"><Play className="size-3" />Resume</Button>}
+            {can.cancel.length > 0 && <Button variant="ghost" size="sm" onClick={() => cmd.cancel(can.cancel)} data-testid="cancel"><Square className="size-3" />Cancel</Button>}
+            {!sel.length && finished > 0 && <Button variant="ghost" size="sm" onClick={cmd.clearFinished}>Clear finished</Button>}
+            {can.remove.length > 0 && <Button variant="danger" size="sm" onClick={() => removeSel(can.remove)} data-testid="remove-selected"><Trash2 className="size-3" />Remove {can.remove.length}</Button>}
+            {can.download.length > 0 && (
+              <Button variant="primary" size="sm" className="ml-1" onClick={() => cmd.download(can.download)} data-testid="download">
+                <ArrowDownToLine className="size-3" />
+                {sel.length ? `Download ${can.download.length}` : `Download all ${can.download.length}`}
               </Button>
             )}
           </span>
@@ -156,14 +218,14 @@ export function QueuePage({
           ) : (
             <ul>
               {items.map((item) => (
-                <QueueRow key={item.id} item={item} selected={selected.has(item.id)} onClick={clickRow} onToggle={toggle} onRemove={() => remove([item.id])} />
+                <QueueRow key={item.id} item={item} selected={selected.has(item.id)} helperConnected={helperConnected} onClick={clickRow} onToggle={toggle} cmd={cmd} onRemove={() => removeSel([item.id])} />
               ))}
             </ul>
           )}
         </div>
       </div>
 
-      <Inspector state={state} helper={helper} selection={sel} onRetry={retry} onRemove={remove} />
+      <Inspector state={state} helper={helper} selection={sel} cmd={cmd} onRemove={removeSel} />
     </div>
   );
 }
@@ -188,20 +250,32 @@ function SummaryStrip({ summary }: { summary: ReturnType<typeof summarize> }) {
   );
 }
 
-function QueueRow({
-  item,
-  selected,
-  onClick,
-  onToggle,
-  onRemove,
-}: {
-  item: QueueItem;
-  selected: boolean;
-  onClick: (e: MouseEvent, i: QueueItem) => void;
-  onToggle: (id: string) => void;
-  onRemove: () => void;
+type Cmd = ReturnType<typeof useCommands>;
+
+function RowActions({ item, cmd, onRemove }: { item: QueueItem; cmd: Cmd; onRemove: () => void }) {
+  const a = itemActions(item);
+  const stop = (fn: () => void) => (e: MouseEvent) => {
+    e.stopPropagation();
+    fn();
+  };
+  return (
+    <div className="flex justify-end">
+      {a.download && <IconButton label="Download" data-testid="row-download" onClick={stop(() => cmd.download([item.id]))}><ArrowDownToLine className="size-3.5" /></IconButton>}
+      {a.pause && <IconButton label="Pause" data-testid="row-pause" onClick={stop(() => cmd.pause([item.id]))}><Pause className="size-3.5" /></IconButton>}
+      {a.resume && <IconButton label="Resume" data-testid="row-resume" onClick={stop(() => cmd.download([item.id]))}><Play className="size-3.5" /></IconButton>}
+      {a.retry && <IconButton label="Retry" onClick={stop(() => cmd.retry([item.id]))}><RotateCw className="size-3.5" /></IconButton>}
+      {a.reveal && <IconButton label="Show in Finder" data-testid="row-reveal" onClick={stop(() => cmd.open(item.outputPath!, true))}><FolderOpen className="size-3.5" /></IconButton>}
+      {a.cancel && <IconButton label="Cancel" data-testid="row-cancel" onClick={stop(() => cmd.cancel([item.id]))}><Square className="size-3" /></IconButton>}
+      {a.remove && !a.cancel && <IconButton label="Remove" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={stop(onRemove)}><X className="size-3.5" /></IconButton>}
+    </div>
+  );
+}
+
+function QueueRow({ item, selected, helperConnected, onClick, onToggle, cmd, onRemove }: {
+  item: QueueItem; selected: boolean; helperConnected: boolean; onClick: (e: MouseEvent, i: QueueItem) => void; onToggle: (id: string) => void; cmd: Cmd; onRemove: () => void;
 }) {
-  const size = estimateSize(item.output, item);
+  const size = item.status === 'completed' ? item.bytesTotal : estimateSize(item.output, item);
+  const line = progressText(item, helperConnected);
   return (
     <li
       data-testid="queue-row"
@@ -209,62 +283,35 @@ function QueueRow({
       data-video-id={item.videoId}
       aria-selected={selected}
       onClick={(e) => onClick(e, item)}
-      className={`group grid cursor-default grid-cols-[16px_96px_minmax(0,1fr)_120px_72px_96px_28px] items-center gap-3 border-b border-line px-5 py-2 animate-fade-in ${
-        selected ? 'bg-accent/[0.09]' : 'hover:bg-fg/[0.025]'
-      }`}
+      className={`group grid cursor-default grid-cols-[16px_96px_minmax(0,1fr)_112px_72px_92px_84px] items-center gap-3 border-b border-line px-5 py-2 animate-fade-in ${selected ? 'bg-accent/[0.09]' : 'hover:bg-fg/[0.025]'}`}
     >
       <Checkbox checked={selected} onClick={(e) => e.stopPropagation()} onChange={() => onToggle(item.id)} aria-label={`Select ${item.title || item.videoId}`} />
       <Thumb src={item.thumbnail} durationSec={item.durationSec} />
       <div className="min-w-0">
-        {item.title ? (
-          <p className="truncate font-medium" title={item.title} data-testid="row-title">{item.title}</p>
-        ) : (
-          <div className="h-3.5 w-2/3 animate-pulse rounded bg-fg/[0.08]" />
-        )}
+        {item.title ? <p className="truncate font-medium" title={item.title} data-testid="row-title">{item.title}</p> : <div className="h-3.5 w-2/3 animate-pulse rounded bg-fg/[0.08]" />}
         <p className="mt-0.5 truncate text-[12px] text-muted">
           {item.channel ?? (item.status === 'loading' ? ' ' : 'YouTube')}
           {item.durationSec != null && ` · ${formatDuration(item.durationSec)}`}
         </p>
-        {item.statusMessage && <p className="mt-0.5 truncate text-[11.5px] text-bad" title={item.statusMessage}>{item.statusMessage}</p>}
-        <ProgressBar value={item.progress} className="mt-1.5 max-w-[240px]" />
+        {line && <p data-testid="row-detail" className={`mt-0.5 truncate text-[11.5px] tabular-nums ${line.tone === 'bad' ? 'text-bad' : line.tone === 'ok' ? 'text-ok' : 'text-muted'}`} title={line.text}>{line.text}</p>}
+        <ItemProgressBar item={item} className="mt-1.5 max-w-[320px]" />
       </div>
       <span className="truncate text-[12px] text-muted" data-testid="row-format">{describeOutput(item.output)}</span>
-      <span className="text-right text-[12px] text-muted tabular-nums" title={size ? 'Estimated size' : 'Size not reported by the source'}>{size ? `≈ ${formatBytes(size)}` : '—'}</span>
+      <span className="text-right text-[12px] text-muted tabular-nums" title={item.status === 'completed' ? 'File size' : size ? 'Estimated size' : 'Size not reported by the source'}>
+        {size ? `${item.status === 'completed' ? '' : '≈ '}${formatBytes(size)}` : '—'}
+      </span>
       <StatusPill item={item} />
-      <IconButton
-        label="Remove"
-        className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-        onClick={(e) => {
-          e.stopPropagation();
-          onRemove();
-        }}
-      >
-        <X className="size-3.5" />
-      </IconButton>
+      <RowActions item={item} cmd={cmd} onRemove={onRemove} />
     </li>
   );
 }
 
-function Inspector({
-  state,
-  helper,
-  selection,
-  onRetry,
-  onRemove,
-}: {
-  state: PersistedState;
-  helper: HelperStatus | null;
-  selection: QueueItem[];
-  onRetry: (ids: string[]) => void;
-  onRemove: (ids: string[]) => void;
-}) {
+function Inspector({ state, helper, selection, cmd, onRemove }: { state: PersistedState; helper: HelperStatus | null; selection: QueueItem[]; cmd: Cmd; onRemove: (ids: string[]) => void }) {
   const toast = useToast();
   const setDefaults = (patch: Partial<OutputSettings>) =>
     request({ kind: 'settings:update', patch: { defaultOutput: { ...state.settings.defaultOutput, ...patch } } }).catch((e: Error) => toast(e.message, 'bad'));
   const setOutput = (patch: Partial<OutputSettings>) =>
     request({ kind: 'queue:setOutput', ids: selection.map((i) => i.id), output: patch }).catch((e: Error) => toast(e.message, 'bad'));
-
-  const helperOff = helper?.state !== 'connected';
 
   return (
     <aside className="w-[288px] shrink-0 overflow-y-auto border-l border-line bg-sidebar/60 p-4" data-testid="inspector">
@@ -273,24 +320,27 @@ function Inspector({
           <h3 className="text-[13px] font-semibold">New items</h3>
           <p className="mb-4 mt-0.5 text-[12px] text-muted">Output settings for links you add next.</p>
           <OutputConfigurator value={state.settings.defaultOutput} onChange={setDefaults} testId="defaults-config" />
-          {helperOff && (
+          {helper?.state !== 'connected' && (
             <p className="mt-4 rounded-md bg-fg/[0.04] p-2.5 text-[11.5px] leading-snug text-muted">
-              Without the desktop helper, TubeFlow shows titles but can’t confirm each video’s available qualities and sizes.
+              Downloads, conversion and quality details need the desktop helper. <a href="#/settings" className="text-accent hover:underline">Set it up</a>
             </p>
           )}
         </>
       ) : selection.length === 1 ? (
-        <SingleItem item={selection[0]!} onChange={setOutput} onRetry={onRetry} onRemove={onRemove} />
+        <SingleItem item={selection[0]!} helperConnected={helper?.state === 'connected'} onChange={setOutput} cmd={cmd} onRemove={onRemove} />
       ) : (
-        <MultiItems items={selection} onChange={setOutput} onRetry={onRetry} onRemove={onRemove} />
+        <MultiItems items={selection} onChange={setOutput} cmd={cmd} onRemove={onRemove} />
       )}
     </aside>
   );
 }
 
-function SingleItem({ item, onChange, onRetry, onRemove }: { item: QueueItem; onChange: (p: Partial<OutputSettings>) => void; onRetry: (ids: string[]) => void; onRemove: (ids: string[]) => void }) {
-  const size = estimateSize(item.output, item);
-  const locked = !['ready', 'loading', 'unavailable', 'failed', 'canceled'].includes(item.status);
+const editable = (i: QueueItem) => !['downloading', 'converting', 'queued'].includes(i.status);
+
+function SingleItem({ item, helperConnected, onChange, cmd, onRemove }: { item: QueueItem; helperConnected: boolean; onChange: (p: Partial<OutputSettings>) => void; cmd: Cmd; onRemove: (ids: string[]) => void }) {
+  const size = item.status === 'completed' ? item.bytesTotal : estimateSize(item.output, item);
+  const line = progressText(item, helperConnected);
+  const maxH = item.videoHeights?.length ? Math.max(...item.videoHeights) : null;
   return (
     <div className="space-y-4 animate-fade-in" data-testid="inspector-single">
       <Thumb src={item.thumbnail.replace('mqdefault', 'hqdefault')} durationSec={item.durationSec} className="aspect-video w-full" />
@@ -305,32 +355,41 @@ function SingleItem({ item, onChange, onRetry, onRemove }: { item: QueueItem; on
         <dd>{formatDuration(item.durationSec)}</dd>
         <dt className="text-muted">Qualities</dt>
         <dd data-testid="inspector-heights">{item.videoHeights === null ? <span className="text-muted">Not read yet</span> : item.videoHeights.length ? item.videoHeights.map((h) => `${h}p`).join(', ') : 'Audio only'}</dd>
-        <dt className="text-muted">Est. size</dt>
-        <dd>{size ? `≈ ${formatBytes(size)}` : <span className="text-muted">Not reported</span>}</dd>
+        <dt className="text-muted">{item.status === 'completed' ? 'File size' : 'Est. size'}</dt>
+        <dd>{size ? `${item.status === 'completed' ? '' : '≈ '}${formatBytes(size)}` : <span className="text-muted">Not reported</span>}</dd>
         <dt className="text-muted">Status</dt>
         <dd><StatusPill item={item} /></dd>
       </dl>
-      {item.statusMessage && <p className="rounded-md bg-bad/[0.07] p-2.5 text-[12px] text-bad">{item.statusMessage}</p>}
-      {!locked && (
+      {(line || item.status === 'downloading' || item.status === 'converting' || item.status === 'paused') && (
+        <div className="space-y-1.5" data-testid="inspector-progress">
+          {line && <p className={`text-[12px] tabular-nums ${line.tone === 'bad' ? 'text-bad' : line.tone === 'ok' ? 'text-ok' : 'text-muted'}`}>{line.text}</p>}
+          <ItemProgressBar item={item} />
+        </div>
+      )}
+      {editable(item) ? (
         <OutputConfigurator
           value={item.output}
           onChange={onChange}
           types={supportedTypes(item)}
           qualities={supportedQualities(item)}
-          bestHeight={item.videoHeights?.length ? Math.max(...item.videoHeights) : null}
+          // MP4 prefers H.264, which YouTube offers up to 1080p.
+          bestHeight={maxH && item.output.type === 'mp4' ? Math.min(maxH, 1080) : maxH}
           testId="item-config"
         />
+      ) : (
+        <p className="text-[12px] text-muted">Output: {describeOutput(item.output)} · settings are locked while the job is queued or running.</p>
       )}
-      <Actions items={[item]} onRetry={onRetry} onRemove={onRemove} />
+      <Actions items={[item]} cmd={cmd} onRemove={onRemove} />
     </div>
   );
 }
 
-function MultiItems({ items, onChange, onRetry, onRemove }: { items: QueueItem[]; onChange: (p: Partial<OutputSettings>) => void; onRetry: (ids: string[]) => void; onRemove: (ids: string[]) => void }) {
+function MultiItems({ items, onChange, cmd, onRemove }: { items: QueueItem[]; onChange: (p: Partial<OutputSettings>) => void; cmd: Cmd; onRemove: (ids: string[]) => void }) {
   const sizes = items.map((i) => estimateSize(i.output, i));
   const known = sizes.filter((s): s is number => s !== null);
-  const types = intersect<OutputType>(items.map((i) => supportedTypes(i)));
-  const qualities = intersect<VideoQuality>(items.map((i) => supportedQualities(i)));
+  const editableItems = items.filter(editable);
+  const types = intersect<OutputType>(editableItems.map((i) => supportedTypes(i)));
+  const qualities = intersect<VideoQuality>(editableItems.map((i) => supportedQualities(i)));
   return (
     <div className="space-y-4 animate-fade-in" data-testid="inspector-multi">
       <div>
@@ -339,21 +398,39 @@ function MultiItems({ items, onChange, onRetry, onRemove }: { items: QueueItem[]
           {known.length ? `≈ ${formatBytes(known.reduce((a, b) => a + b, 0))}${known.length < items.length ? ` for ${known.length} of ${items.length}` : ' total'}` : 'Sizes not reported yet'}
         </p>
       </div>
-      <OutputConfigurator value={mergeOutputs(items.map((i) => i.output))} onChange={onChange} types={types} qualities={qualities} testId="multi-config" />
-      <p className="text-[11.5px] leading-snug text-muted">Changes apply to every selected item. Each uses the closest quality it offers.</p>
-      <Actions items={items} onRetry={onRetry} onRemove={onRemove} />
+      {editableItems.length > 0 ? (
+        <>
+          <OutputConfigurator value={mergeOutputs(editableItems.map((i) => i.output))} onChange={onChange} types={types} qualities={qualities} testId="multi-config" />
+          <p className="text-[11.5px] leading-snug text-muted">
+            Changes apply to {editableItems.length === items.length ? 'every selected item' : `${editableItems.length} of ${items.length} (others are queued or running)`}. Each uses the closest quality it offers.
+          </p>
+        </>
+      ) : (
+        <p className="text-[12px] text-muted">Settings are locked while these jobs are queued or running.</p>
+      )}
+      <Actions items={items} cmd={cmd} onRemove={onRemove} />
     </div>
   );
 }
 
-function Actions({ items, onRetry, onRemove }: { items: QueueItem[]; onRetry: (ids: string[]) => void; onRemove: (ids: string[]) => void }) {
-  const retryable = items.filter((i) => RETRYABLE.has(i.status));
+function Actions({ items, cmd, onRemove }: { items: QueueItem[]; cmd: Cmd; onRemove: (ids: string[]) => void }) {
+  const ids = (a: Parameters<typeof idsFor>[1]) => idsFor(items, a);
+  const single = items.length === 1 ? items[0]! : null;
   return (
-    <div className="flex gap-2 border-t border-line pt-3">
-      {retryable.length > 0 && (
-        <Button size="sm" onClick={() => onRetry(retryable.map((i) => i.id))}><RotateCw className="size-3" />Retry</Button>
+    <div className="flex flex-wrap gap-2 border-t border-line pt-3">
+      {ids('download').length > 0 && <Button size="sm" variant="primary" onClick={() => cmd.download(ids('download'))} data-testid="inspector-download"><ArrowDownToLine className="size-3" />Download</Button>}
+      {ids('resume').length > 0 && <Button size="sm" variant="primary" onClick={() => cmd.download(ids('resume'))}><Play className="size-3" />Resume</Button>}
+      {ids('pause').length > 0 && <Button size="sm" onClick={() => cmd.pause(ids('pause'))}><Pause className="size-3" />Pause</Button>}
+      {ids('retry').length > 0 && <Button size="sm" onClick={() => cmd.retry(ids('retry'))}><RotateCw className="size-3" />Retry</Button>}
+      {single?.status === 'completed' && single.outputPath && (
+        <>
+          <Button size="sm" onClick={() => cmd.open(single.outputPath!, false)} data-testid="inspector-open"><ExternalLink className="size-3" />Open</Button>
+          <Button size="sm" onClick={() => cmd.open(single.outputPath!, true)}><FolderOpen className="size-3" />Show in Finder</Button>
+        </>
       )}
-      <Button size="sm" variant="danger" onClick={() => onRemove(items.map((i) => i.id))}><Trash2 className="size-3" />Remove</Button>
+      {ids('downloadAgain').length > 0 && <Button size="sm" onClick={() => cmd.download(ids('downloadAgain'))}><RotateCw className="size-3" />Download again</Button>}
+      {ids('cancel').length > 0 && <Button size="sm" variant="danger" onClick={() => cmd.cancel(ids('cancel'))}><Square className="size-3" />Cancel</Button>}
+      {ids('remove').length > 0 && <Button size="sm" variant="danger" onClick={() => onRemove(ids('remove'))}><Trash2 className="size-3" />Remove</Button>}
     </div>
   );
 }

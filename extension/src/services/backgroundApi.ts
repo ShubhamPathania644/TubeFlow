@@ -1,4 +1,5 @@
 /** Typed request/response wrapper for the background service worker. */
+import type { ResultMap } from '@tubeflow/shared';
 import type { BackgroundEvent, CallableRequest, Envelope, HelperStatus, UiRequest, UiResponses } from '../types/messages.ts';
 
 export async function request<K extends UiRequest['kind']>(msg: Extract<UiRequest, { kind: K }>): Promise<UiResponses[K]> {
@@ -13,6 +14,12 @@ export const backgroundApi = {
   connectHelper: () => request({ kind: 'helper:connect' }),
   disconnectHelper: () => request({ kind: 'helper:disconnect' }),
   call: (req: CallableRequest) => request({ kind: 'helper:call', request: req }),
+  /** Typed helper call that throws the helper's message on failure. */
+  async helper<T extends CallableRequest['type']>(req: Extract<CallableRequest, { type: T }>): Promise<ResultMap[T]> {
+    const r = await request({ kind: 'helper:call', request: req });
+    if (!r.ok) throw new Error(r.error.message);
+    return r.result as ResultMap[T];
+  },
   onHelperStatus(cb: (s: HelperStatus) => void) {
     const l = (m: BackgroundEvent) => {
       if (m?.kind === 'helper:status') cb(m.status);
