@@ -1,0 +1,12 @@
+node_modules/
+dist/
+*.log
+.DS_Store
+coverage/
+test-results/
+playwright-report/
+.e2e-profile/
+
+# Private signing key — never commit. Public key lives in extension/manifest.json.
+keys/*
+!keys/README.md
