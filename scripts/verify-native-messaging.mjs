@@ -21,7 +21,7 @@ import { chromium } from 'playwright';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const DIST = join(ROOT, 'extension', 'dist');
-const PROFILE = join(ROOT, '.e2e-profile');
+const PROFILE = join(ROOT, '.e2e-profile-native');
 const EXPECTED_ID = 'ofmjpjneiaiolchghmakjdemfnkkeooc';
 const HOST_DIR = join(PROFILE, 'NativeMessagingHosts');
 const INSTALLER = join(ROOT, 'desktop-helper', 'dist', 'install-host.js');
@@ -72,10 +72,10 @@ try {
   });
 
   const page = await ctx.newPage();
-  const dashboard = `chrome-extension://${EXPECTED_ID}/src/dashboard/index.html`;
+  const dashboard = `chrome-extension://${EXPECTED_ID}/src/dashboard/index.html#/settings`;
   const badge = page.getByTestId('helper-badge');
   const pidOf = async () => Number(/pid (\d+)/.exec(await page.getByTestId('hello').innerText())?.[1]);
-  const waitState = (s, timeout = 15_000) => page.locator(`[data-testid=helper-badge][data-state=${s}]`).waitFor({ timeout });
+  const waitState = (s, timeout = 15_000) => page.locator(`[data-testid=helper-badge][data-state=${s}]`).first().waitFor({ timeout });
 
   let pid;
   await step('Handshake: dashboard → service worker → native host', async () => {
@@ -85,7 +85,7 @@ try {
     assert(pid > 0, 'no helper pid shown');
     const alive = (() => { try { process.kill(pid, 0); return true; } catch { return false; } })();
     assert(alive, `helper pid ${pid} is not a running process`);
-    return `helper pid ${pid}, ${(await page.getByTestId('hello').innerText()).split('\n').slice(0, 4).join(' ').replace(/\s+/g, ' ')}`;
+    return `helper pid ${pid}, ${(await page.getByTestId('hello').innerText()).replace(/\s+/g, ' ')}`;
   });
 
   await step('Diagnostics: yt-dlp, FFmpeg, ffprobe + real MP3 encode via the extension', async () => {
@@ -99,14 +99,12 @@ try {
   });
 
   if (network) {
-    await step('yt-dlp metadata probe of a real YouTube video', async () => {
-      await page.getByTestId('probe-url').fill('https://youtu.be/jNQXAC9IVRw');
-      await page.getByTestId('probe').click();
-      const r = page.getByTestId('probe-result');
-      await r.waitFor({ timeout: 120_000 });
-      const text = (await r.innerText()).replace(/\s+/g, ' ');
-      assert(text.includes('Me at the zoo'), text);
-      return text;
+    await step('yt-dlp metadata probe of a real YouTube video (page → background → helper)', async () => {
+      const r = await page.evaluate(() => chrome.runtime.sendMessage({ kind: 'helper:call', request: { type: 'probe', url: 'https://www.youtube.com/watch?v=jNQXAC9IVRw' } }));
+      assert(r.ok && r.value.ok, JSON.stringify(r));
+      const p = r.value.result;
+      assert(p.title === 'Me at the zoo' && p.videoHeights.length > 0, JSON.stringify(p));
+      return `${p.title} · ${p.channel} · ${p.durationSec}s · ${p.videoHeights.map((h) => h + 'p').join(', ')}`;
     });
   }
 
@@ -117,7 +115,7 @@ try {
       const shot = await ctx.newPage();
       await shot.emulateMedia({ colorScheme: scheme });
       await shot.goto(dashboard);
-      await shot.locator('[data-testid=helper-badge][data-state=connected]').waitFor({ timeout: 15_000 });
+      await shot.locator('[data-testid=helper-badge][data-state=connected]').first().waitFor({ timeout: 15_000 });
       await shot.screenshot({ path: join(shots, `dashboard-${scheme}.png`), fullPage: true });
       await shot.close();
     }
@@ -175,6 +173,7 @@ try {
     const popup = await ctx.newPage();
     await popup.setViewportSize({ width: 320, height: 120 });
     await popup.goto(`chrome-extension://${EXPECTED_ID}/src/popup/index.html`);
+    // The popup doesn't launch the helper; it reports the background's live connection.
     await popup.locator('[data-testid=helper-badge][data-state=connected]').waitFor({ timeout: 15_000 });
     if (shots) await popup.screenshot({ path: join(shots, 'popup.png') });
     await popup.close();

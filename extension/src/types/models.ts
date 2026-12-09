@@ -1,0 +1,113 @@
+import type { AudioBitrate, OutputSettings, VideoQuality, OutputType } from '@tubeflow/shared';
+
+/**
+ * Lifecycle of a queue item.
+ *  loading      – metadata being read (oEmbed, then helper probe)
+ *  ready        – can be processed
+ *  unavailable  – source refused (private, removed, live…); see statusMessage
+ *  queued … canceled – processing states, driven by the download engine (Stage 4)
+ */
+export type ItemStatus =
+  | 'loading'
+  | 'ready'
+  | 'unavailable'
+  | 'queued'
+  | 'downloading'
+  | 'converting'
+  | 'paused'
+  | 'completed'
+  | 'failed'
+  | 'canceled';
+
+export const ACTIVE_STATUSES: ItemStatus[] = ['queued', 'downloading', 'converting', 'paused'];
+
+/** Where the item's metadata came from: none yet, YouTube oEmbed (title/channel), playlist listing, or a full helper probe. */
+export type MetaSource = 'none' | 'oembed' | 'playlist' | 'helper';
+
+export interface QueueItem {
+  id: string;
+  videoId: string;
+  url: string;
+  title: string;
+  channel: string | null;
+  thumbnail: string;
+  durationSec: number | null;
+  isLive: boolean;
+  videoHeights: number[] | null;
+  hasAudio: boolean | null;
+  sizeEstimates: Record<string, number> | null;
+  metaSource: MetaSource;
+  output: OutputSettings;
+  status: ItemStatus;
+  statusMessage: string | null;
+  /** 0..1 when the engine reports real progress; null otherwise (never estimated). */
+  progress: number | null;
+  batchId: string | null;
+  addedAt: number;
+  updatedAt: number;
+  attempts: number;
+}
+
+export interface Batch {
+  id: string;
+  name: string;
+  kind: 'playlist' | 'urls';
+  sourceUrl: string | null;
+  createdAt: number;
+}
+
+export interface HistoryEntry {
+  id: string;
+  videoId: string;
+  url: string;
+  title: string;
+  fileName: string;
+  format: string;
+  sizeBytes: number | null;
+  status: 'completed' | 'failed';
+  error: string | null;
+  completedAt: number;
+  /** Absolute path for helper-written files. */
+  outputPath: string | null;
+  /** chrome.downloads id for browser-managed files. */
+  chromeDownloadId: number | null;
+}
+
+export type ThemeSetting = 'system' | 'light' | 'dark';
+
+export interface Settings {
+  defaultOutput: OutputSettings;
+  maxConcurrent: number;
+  /** Subfolder of the browser's download directory (chrome.downloads can't write elsewhere). */
+  subfolder: string;
+  autoAddCurrentTab: boolean;
+  theme: ThemeSetting;
+  rightsAcknowledged: boolean;
+}
+
+export interface PersistedState {
+  items: QueueItem[];
+  batches: Batch[];
+  history: HistoryEntry[];
+  settings: Settings;
+}
+
+export const STORAGE_KEYS: { [K in keyof PersistedState]: string } = {
+  items: 'tf.items',
+  batches: 'tf.batches',
+  history: 'tf.history',
+  settings: 'tf.settings',
+};
+
+export const DEFAULT_SETTINGS: Settings = {
+  defaultOutput: { type: 'mp4', videoQuality: '1080p', audioBitrate: 192 },
+  maxConcurrent: 2,
+  subfolder: 'TubeFlow',
+  autoAddCurrentTab: false,
+  theme: 'system',
+  rightsAcknowledged: false,
+};
+
+export const MAX_CONCURRENT_LIMIT = 5;
+
+export type { AudioBitrate, OutputSettings, OutputType, VideoQuality };

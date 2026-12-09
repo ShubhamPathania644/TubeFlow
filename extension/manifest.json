@@ -3,17 +3,35 @@
   "name": "TubeFlow",
   "short_name": "TubeFlow",
   "description": "Media queue manager for authorized YouTube downloads and conversion, powered by a local helper.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAx0NPlDK/Rsr679ZHmAIJt+m99LCgdmnhc3+PYHm4sJrNao17wJznPyNnIKnPXW8Q7FFUUMlqpn9/boMe5NFSMPyMaQnnp1Z6mTl7G+6fOgZtNH2slfz/0S3WzFU+ehmv1XBCqJi8CPER6XHt6WjMqa43Jg+7u5tZ3bwVShRNtL+i+BQXGLoWMwGE8IWEBT2J4q9/XvinY/GzjbGXZal/WYkNe9Ux6W/6Q5FYOwefE0OzRXNIpwkiKaU7pfodxzIWHA7lQtxhrfxIz6W4bsNDScY6n/daRAFJmejuvDepJJcCeQwa8X0/SVksw4Wzv6SRBgGLMj/Au+VUs3OQCKPYJwIDAQAB",
-  "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
   "action": {
     "default_title": "TubeFlow",
     "default_popup": "src/popup/index.html",
-    "default_icon": { "16": "icons/16.png", "32": "icons/32.png" }
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
   },
-  "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["nativeMessaging", "storage", "downloads", "downloads.open", "tabs"],
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "nativeMessaging",
+    "storage",
+    "downloads",
+    "downloads.open",
+    "tabs",
+    "clipboardRead"
+  ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https://i.ytimg.com https://*.ggpht.com data:"
   }

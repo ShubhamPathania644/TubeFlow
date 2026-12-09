@@ -9,7 +9,7 @@ function manifest(): Plugin {
   return {
     name: 'tubeflow-manifest',
     generateBundle() {
-      this.emitFile({ type: 'asset', fileName: 'manifest.json', source: readFileSync(resolve(__dirname, 'manifest.json'), 'utf8') });
+      this.emitFile({ type: 'asset', fileName: 'manifest.json', source: readFileSync(resolve(import.meta.dirname, 'manifest.json'), 'utf8') });
     },
   };
 }
@@ -24,9 +24,9 @@ export default defineConfig({
     modulePreload: false, // the polyfill injects inline script, which MV3's CSP forbids
     rollupOptions: {
       input: {
-        background: resolve(__dirname, 'src/background/index.ts'),
-        popup: resolve(__dirname, 'src/popup/index.html'),
-        dashboard: resolve(__dirname, 'src/dashboard/index.html'),
+        background: resolve(import.meta.dirname, 'src/background/index.ts'),
+        popup: resolve(import.meta.dirname, 'src/popup/index.html'),
+        dashboard: resolve(import.meta.dirname, 'src/dashboard/index.html'),
       },
       output: {
         entryFileNames: (chunk) => (chunk.name === 'background' ? 'background.js' : 'assets/[name]-[hash].js'),
