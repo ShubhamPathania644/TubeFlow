@@ -56,29 +56,49 @@ but not paused.
 
 | | Version tested | Install |
 |---|---|---|
-| macOS (Apple Silicon or Intel) or Linux | macOS 26 | — |
+| macOS (Apple Silicon or Intel) or Linux. Windows isn't supported yet. | macOS 26 | — |
 | Google Chrome (or Chromium/Brave/Edge) | 158 | — |
-| Node.js | 22 | `brew install node@22` |
+| Homebrew | — | see [brew.sh](https://brew.sh) |
+| Node.js 20 or newer | 22, 26 | `brew install node` |
 | yt-dlp | 2026.12.06 | `brew install yt-dlp` |
 | FFmpeg + ffprobe | 9.0.1 | `brew install ffmpeg` |
 | Deno (yt-dlp uses it to solve YouTube player challenges) | 2.9.8 | `brew install deno` |
 
-## Install
+## Install on a new Mac
+
+**1. Install the tools** (once per Mac). In Terminal:
 
 ```sh
-git clone <this repo> TubeFlow && cd TubeFlow
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"   # skip if you have Homebrew
+brew install git node yt-dlp ffmpeg deno
+```
+
+Homebrew prints two `eval …` lines at the end of its install; run them so `brew` works in new Terminal windows.
+If you use a versioned Node such as `node@22`, make sure `node` and `npm` are on your `PATH` (Homebrew doesn't
+link versioned Node automatically).
+
+**2. Download and build TubeFlow.** Pick a permanent folder: Chrome loads the extension from it.
+
+```sh
+cd ~
+git clone https://github.com/ShubhamPathania644/TubeFlow.git
+cd TubeFlow
 npm install
 npm run build
 ```
 
-**1. Load the extension.** Open `chrome://extensions`, enable **Developer mode**, click **Load unpacked**
-and choose `extension/dist`. The extension ID must be `ofmjpjneiaiolchghmakjdemfnkkeooc`.
+(No git? Download the ZIP from the GitHub page → **Code** → **Download ZIP**, unzip it, `cd` into the folder,
+and run the two `npm` commands.)
 
-**2. Register the desktop helper.** This is the only step that writes outside the project folder, and it
+**3. Load the extension.** Open `chrome://extensions`, turn on **Developer mode** (top right), click
+**Load unpacked** and choose `TubeFlow/extension/dist`. The extension ID must be `ofmjpjneiaiolchghmakjdemfnkkeooc`.
+Pin it from the puzzle-piece menu. If you use several Chrome profiles, load it in each one you want it in.
+
+**4. Register the desktop helper.** This is the only step that writes outside the project folder, and it
 only happens when you run it:
 
 ```sh
-npm run helper:install                      # Google Chrome
+npm run helper:install                      # Google Chrome (all profiles)
 npm run helper:install -- --browser all     # Chrome, Chromium, Chrome for Testing, Brave, Edge
 ```
 
@@ -86,9 +106,16 @@ It writes `com.tubeflow.helper.json` to `~/Library/Application Support/Google/Ch
 and a launcher at `desktop-helper/dist/tubeflow-host`. Chrome starts the helper only while the extension
 uses it; nothing runs in the background otherwise. Remove it with `npm run helper:uninstall`.
 
-If you move the project folder or change Node versions, run `npm run helper:install` again.
+If you move the project folder, run `npm run helper:install` again (Node upgrades through Homebrew are fine).
 
-**3. Check it.** Open the TubeFlow popup → **Open dashboard** → **Run diagnostics**.
+**5. Check it.** TubeFlow popup → **Open dashboard** → **Settings** → **Run diagnostics**. yt-dlp, FFmpeg,
+ffprobe and Deno should all show as found, and the MP3 test should pass.
+
+Chrome may occasionally show *"Disable developer mode extensions"*; choose **Cancel**/**Keep** to keep TubeFlow.
+It isn't on the Chrome Web Store because the store doesn't allow YouTube downloaders.
+
+**Updating later:** `cd ~/TubeFlow && git pull && npm install && npm run build`, then click ↻ on TubeFlow in
+`chrome://extensions`.
 
 ## How to use
 
