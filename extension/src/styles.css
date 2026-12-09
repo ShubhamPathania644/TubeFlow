@@ -1,0 +1,39 @@
+@import "tailwindcss";
+
+/* Design tokens — macOS-inspired neutrals with a single accent. Dark values follow the system for now;
+   the explicit light/dark/system setting arrives with Settings in Stage 2. */
+@theme {
+  --font-sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", system-ui, sans-serif;
+  --font-mono: "SF Mono", ui-monospace, Menlo, monospace;
+  --color-accent: #0a84ff;
+  --color-ok: #30d158;
+  --color-warn: #ff9f0a;
+  --color-bad: #ff453a;
+  --color-bg: var(--tf-bg);
+  --color-surface: var(--tf-surface);
+  --color-line: var(--tf-line);
+  --color-fg: var(--tf-fg);
+  --color-muted: var(--tf-muted);
+}
+
+:root {
+  --tf-bg: #f5f5f7;
+  --tf-surface: #ffffff;
+  --tf-line: rgb(0 0 0 / 0.08);
+  --tf-fg: #1d1d1f;
+  --tf-muted: #6e6e73;
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --tf-bg: #1c1c1e;
+    --tf-surface: #2c2c2e;
+    --tf-line: rgb(255 255 255 / 0.08);
+    --tf-fg: #f5f5f7;
+    --tf-muted: #98989d;
+  }
+}
+
+body {
+  @apply bg-bg text-fg font-sans antialiased text-[13px];
+}

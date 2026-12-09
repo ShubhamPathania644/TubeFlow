@@ -1,0 +1,22 @@
+{
+  "name": "@tubeflow/desktop-helper",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "typecheck": "tsc -p .",
+    "test": "npm run build && vitest run",
+    "install-host": "npm run build && node dist/install-host.js",
+    "uninstall-host": "node dist/install-host.js --uninstall"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.7",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  }
+}

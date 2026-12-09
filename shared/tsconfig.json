@@ -1,0 +1,1 @@
+{ "extends": "../tsconfig.base.json", "compilerOptions": { "types": [], "allowImportingTsExtensions": true }, "include": ["src", "test"] }
