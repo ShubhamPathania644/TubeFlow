@@ -131,6 +131,8 @@ export async function convertToMp3(opts: {
   bitrateKbps: number;
   title: string;
   artist: string | null;
+  /** A JPEG checked with probeJpeg, embedded as the ID3 front cover. */
+  cover?: string | null;
   durationSec: number | null;
   onProgress: (fraction: number | null) => void;
   onChild: (c: ChildProcess) => void;
@@ -140,7 +142,10 @@ export async function convertToMp3(opts: {
   opts.onProgress(duration ? 0 : null);
   const peakDb = await measurePeakDb({ input: opts.input, durationSec: duration, onChild: opts.onChild, onProgress: (f) => opts.onProgress(f * 0.25) });
   const gainDb = safeGainDb(peakDb);
-  const args = ['-hide_banner', '-nostdin', '-nostats', '-y', '-i', opts.input, '-vn', '-map', '0:a:0',
+  const cover = opts.cover
+    ? ['-map', '1:v:0', '-c:v', 'copy', '-disposition:v:0', 'attached_pic', '-metadata:s:v', 'title=Album cover', '-metadata:s:v', 'comment=Cover (front)']
+    : ['-vn'];
+  const args = ['-hide_banner', '-nostdin', '-nostats', '-y', '-i', opts.input, ...(opts.cover ? ['-i', opts.cover] : []), '-map', '0:a:0', ...cover,
     ...(gainDb < 0 ? ['-af', `volume=${gainDb}dB`] : []),
     // LAME's recommended high-quality mode (-q 2): better psychoacoustics for ~1.7× the default encode time.
     '-c:a', 'libmp3lame', '-b:a', `${opts.bitrateKbps}k`, '-compression_level', '2', '-id3v2_version', '3', '-metadata', `title=${opts.title}`,

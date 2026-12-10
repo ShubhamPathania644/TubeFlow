@@ -86,13 +86,30 @@ in Finder), press Return and click **Select**. Pin TubeFlow from the puzzle-piec
 That's it — open the TubeFlow popup → **Open dashboard**. If the desktop helper ever goes missing, the dashboard
 shows a **Finish setup** banner with the same command and a **Copy** button.
 
+**3. Check it works** (one minute). In the dashboard:
+
+1. The bottom left says **Helper connected** (green dot). Click it, then **Run diagnostics**: yt-dlp, ffmpeg,
+   ffprobe and deno each show a green dot and a version, and *MP3 conversion test: passed*. If not, see
+   [Troubleshooting](#troubleshooting).
+2. Add one song, choose **MP3 · 320 kbps** and click **Download**. The row should go *Downloading* → *Converting* →
+   *Done*.
+3. Click **Show in Finder**: the file's icon is the video's thumbnail (its cover art), and pressing Space shows it
+   large. No cover means the helper is an old build — see [Updating later](#updating-later).
+
 Chrome can't install or load extensions from outside the Web Store by itself, and the Web Store doesn't allow
 YouTube downloaders, so step 2 has to be done by hand. Chrome may occasionally show *"Disable developer mode
 extensions"*; choose **Cancel**/**Keep** to keep TubeFlow. Windows isn't supported yet.
 
 ### Updating later
 
-Run the same command again, then click ↻ on TubeFlow in `chrome://extensions`.
+1. Run the same command again. It pulls the latest TubeFlow into `~/TubeFlow` and rebuilds both the extension and the
+   desktop helper.
+2. Click ↻ on TubeFlow in `chrome://extensions`. This matters: a running helper keeps using its old code until
+   Chrome restarts it, and reloading the extension is what restarts it. Fixes in the helper (for example cover art
+   in downloaded songs) only apply after this.
+
+Files downloaded before an update stay as they were; select them in the queue and use **Download again** if you
+want the new behaviour.
 
 ### Manual install
 
@@ -179,6 +196,10 @@ is connected (green). The first time you add something, TubeFlow asks you to con
 | **Audio** | 128 / 192 / 256 / 320 | `.mp3` | Car stereos, music players. Choose **320** for the best sound |
 | **Audio** | Original | `.opus` or `.m4a`, exactly as YouTube streams it | Archiving; VLC/IINA. Many car stereos can't play `.opus` |
 | **Original** | Best (up to 4K) | Source video + audio, usually `.webm` | Highest quality; plays in VLC, IINA, Chrome |
+
+**Cover art and tags.** MP4, MP3 and Original audio files get the video's thumbnail as cover art, plus the title and
+channel as title/artist, so Finder, Music, phones and car stereos show them. Original video (WebM) can't hold cover
+art, so it has none. If YouTube has no thumbnail, the file is still saved, just without a cover.
 
 The panel also shows the *Source video* and *Source audio* YouTube offers (e.g. 3840×1660 AV1, Opus 137 kbps),
 and only lists qualities the video really has. Settings → *Defaults for new items* sets what new links start with.
@@ -274,7 +295,8 @@ because the helper runs as Chrome's child process.
 | Probes fail with YouTube errors | `brew upgrade yt-dlp` — YouTube changes often break older versions |
 | Downloads fail with *Sign in to confirm you're not a bot* or *HTTP 403* | `brew upgrade yt-dlp deno`; YouTube is rate-limiting this network — wait and Retry (partial files are kept) |
 | *Choose a folder inside your home folder or on an external drive* | The helper only writes there; pick another folder in Settings |
+| Downloaded songs have no cover art | The helper is an old build: run the install command again and click ↻ on TubeFlow in `chrome://extensions` (see [Updating later](#updating-later)). Then **Download again**. Original video never has a cover; if one song still has none, `~/Library/Logs/TubeFlow/helper.log` has a `no cover art` line with the reason |
 | Item says *Waiting for the desktop helper* | Click **Connect** in the banner above the queue (or Settings → Desktop helper) |
 
-After updating the code, run `npm run build` and reload the extension in `chrome://extensions`.
-The helper registration doesn't need to be redone.
+After updating the code, run `npm run build` and reload the extension in `chrome://extensions` (this also restarts
+the helper, so its changes take effect). The helper registration doesn't need to be redone.

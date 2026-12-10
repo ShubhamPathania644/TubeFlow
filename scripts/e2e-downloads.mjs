@@ -51,7 +51,7 @@ const add = async (url) => {
   return waitItem(vid(url), 'ready', (i) => i.status === 'ready', 60000);
 };
 const ffprobe = (f) =>
-  JSON.parse(execFileSync('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,bit_rate:format_tags=title,artist', '-of', 'json', f], { encoding: 'utf8' }));
+  JSON.parse(execFileSync('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,bit_rate:stream_disposition=attached_pic:format_tags=title,artist', '-of', 'json', f], { encoding: 'utf8' }));
 const shot = async (name, p = page) => {
   if (!shots) return;
   await p.waitForTimeout(400);
@@ -97,8 +97,10 @@ try {
     const progress = seen(vid(ZOO), t0).filter((i) => i.status === 'downloading' && i.progress !== null && i.progress > 0 && i.progress < 1);
     assert(progress.length > 0, 'no intermediate progress observed');
     assert(done.outputPath.startsWith(OUT + '/') && existsSync(done.outputPath), done.outputPath);
-    const streams = ffprobe(done.outputPath).streams.map((s) => s.codec_name).sort().join('+');
+    const all = ffprobe(done.outputPath).streams;
+    const streams = all.filter((s) => !s.disposition.attached_pic).map((s) => s.codec_name).sort().join('+');
     assert(streams === 'aac+h264', streams);
+    assert(all.some((s) => s.disposition.attached_pic && s.codec_name === 'mjpeg'), 'no cover art in the MP4');
     const detail = await row(vid(ZOO)).getByTestId('row-detail').innerText();
     assert(detail === done.outputPath.split('/').pop(), detail);
     assert(!existsSync(join(PARTIAL, done.jobId)), 'work dir left behind');
@@ -137,6 +139,7 @@ try {
     const a = probe.streams[0];
     assert(a.codec_name === 'mp3' && Math.round(a.bit_rate / 1000) === 192, JSON.stringify(a));
     assert(probe.format.tags?.title, 'no ID3 title');
+    assert(probe.streams.some((s) => s.disposition.attached_pic && s.codec_name === 'mjpeg'), 'no cover art in the MP3');
     return `paused at ${Math.round(paused.progress * 100)}%, resumed at ${Math.round(firstAfter.progress * 100)}%, ${done.outputPath.split('/').pop()} @ 192 kbps`;
   });
 

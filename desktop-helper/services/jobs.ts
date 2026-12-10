@@ -8,6 +8,7 @@ import type { ChildProcess } from 'node:child_process';
 import { mkdir, readdir, rename, rm, rmdir, stat } from 'node:fs/promises';
 import { dirname, extname, join } from 'node:path';
 import { sanitizeFileName, type ErrorCode, type HelperEvent, type HelperRequest, type JobPhase } from '@tubeflow/shared';
+import { embedCover, findCover, probeJpeg } from '../processors/cover.ts';
 import { convertToMp3 } from '../processors/ffmpeg.ts';
 import { download, type ProgressUpdate } from '../processors/download.ts';
 import { signalGroup } from '../utils/exec.ts';
@@ -155,6 +156,7 @@ export class JobManager {
       let file = await download(req.url, req.output, job.workDir, { ...hooks, onProgress: (u) => this.progress(job, u) });
       if (job.stopping) throw new Error('stopped');
       this.flush(job);
+      const cover = await findCover(job.workDir);
 
       if (req.output.type === 'mp3' && req.output.audioBitrate !== 'original') {
         const mp3 = join(job.workDir, 'converted.mp3');
@@ -165,6 +167,7 @@ export class JobManager {
           bitrateKbps: req.output.audioBitrate,
           title: req.title,
           artist: req.artist,
+          cover: cover && (await probeJpeg(cover)) ? cover : null,
           durationSec: req.durationSec,
           onChild: hooks.onChild,
           onProgress: (f) => this.progress(job, { phase: 'converting', progress: f, bytesDone: null, bytesTotal: null, speed: null, eta: null }),
@@ -173,7 +176,12 @@ export class JobManager {
         if (job.stopping) throw new Error('stopped');
         this.flush(job);
         file = mp3;
+      } else if (cover) {
+        const r = await embedCover({ file, cover, title: req.title, artist: req.artist });
+        if (!r.embedded) log.warn('no cover art', { jobId: job.id, reason: r.reason });
+        if (job.stopping) throw new Error('stopped');
       }
+      if (req.output.type !== 'original' && !cover) log.warn('no cover art', { jobId: job.id, reason: 'YouTube returned no thumbnail' });
 
       const target = await uniqueTarget(outDir, sanitizeFileName(req.title), extname(file) || '.bin');
       await rename(file, target);
