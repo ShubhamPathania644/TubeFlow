@@ -7,7 +7,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { assert, launch, DASHBOARD, POPUP, reporter, ROOT } from './lib/harness.mjs';
+import { assert, launch, DASHBOARD, POPUP, reporter, ROOT, ROW_SPOT } from './lib/harness.mjs';
 
 const ZOO = 'https://youtu.be/jNQXAC9IVRw'; // 19 s
 const RICK = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'; // 3:33
@@ -90,7 +90,7 @@ try {
     await add(ZOO);
     await row(vid(ZOO)).getByTestId('row-download').click();
     await waitItem(vid(ZOO), 'downloading', (i) => i.status === 'downloading');
-    await row(vid(ZOO)).click();
+    await row(vid(ZOO)).click(ROW_SPOT);
     await shot('d01-mp4-downloading');
     const done = await waitItem(vid(ZOO), 'completed', (i) => i.status === 'completed' || i.status === 'failed');
     assert(done.status === 'completed', `failed: ${done.statusMessage}`);
@@ -121,7 +121,7 @@ try {
     const onDisk = parts.reduce((n, f) => n + statSync(join(PARTIAL, paused.jobId, f)).size, 0);
     // The paused position shown is what's really on disk (yt-dlp's own last line can trail by a read block).
     assert(Math.abs(onDisk - paused.bytesDone) < 64 * 1024, `paused shows ${paused.bytesDone} B, ${onDisk} B on disk`);
-    await row(id).click();
+    await row(id).click(ROW_SPOT);
     await shot('d03-paused');
     const t1 = Date.now();
     await row(id).getByTestId('row-resume').click();
@@ -160,8 +160,8 @@ try {
     await add(GANGNAM);
     await add(QUEEN);
     const t0 = Date.now();
-    await row(vid(GANGNAM)).click();
-    await row(vid(QUEEN)).click({ modifiers: ['Meta'] });
+    await row(vid(GANGNAM)).click(ROW_SPOT);
+    await row(vid(QUEEN)).click({ ...ROW_SPOT, modifiers: ['Meta'] });
     const label = await page.getByTestId('download').innerText();
     assert(label.trim() === 'Download 2', label);
     await page.getByTestId('download').click();

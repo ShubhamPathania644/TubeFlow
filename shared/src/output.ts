@@ -122,6 +122,71 @@ export function describeOutput(o: OutputSettings, source?: SourceInfo | null): s
   return `${o.type === 'mp4' ? 'MP4' : 'Original'} · ${q}`;
 }
 
+/** One entry of a combined format + quality menu. `key` round-trips through outputKey/parseOutputKey. */
+export interface OutputChoice {
+  key: string;
+  label: string;
+}
+export interface OutputChoiceGroup {
+  label: string;
+  choices: OutputChoice[];
+}
+
+/** Menu key for the parts of an output that matter for its type (mp4:720p, mp3:320, mp3:original, original:best). */
+export function outputKey(o: OutputSettings): string {
+  return o.type === 'mp3' ? `mp3:${o.audioBitrate}` : `${o.type}:${o.videoQuality}`;
+}
+
+/** The settings a menu key stands for, or null for an unknown key. */
+export function parseOutputKey(key: string): Partial<OutputSettings> | null {
+  const [type, value] = key.split(':') as [string, string | undefined];
+  if (type === 'mp3') {
+    if (value === 'original') return { type: 'mp3', audioBitrate: 'original' };
+    const kbps = Number(value);
+    return (AUDIO_BITRATES as number[]).includes(kbps) ? { type: 'mp3', audioBitrate: kbps as AudioBitrate } : null;
+  }
+  if ((type === 'mp4' || type === 'original') && [...VIDEO_TIERS.map((t) => t.value), 'best'].includes(value as VideoQuality)) {
+    return { type, videoQuality: value as VideoQuality };
+  }
+  return null;
+}
+
+/**
+ * Format + quality choices for a menu. With `info`, only what that media offers is listed; "Best" shows the
+ * real height when known (MP4 is capped at 1080p, where YouTube stops offering H.264).
+ * `current` is always included so a menu can display it.
+ */
+export function outputChoices(info?: StreamInfo | null, current?: OutputSettings | null): OutputChoiceGroup[] {
+  const types = info ? supportedTypes(info) : OUTPUT_TYPES.map((t) => t.value);
+  const qualities = info ? supportedQualities(info) : [...VIDEO_TIERS.map((t) => t.value), 'best' as const];
+  const maxH = info?.videoHeights?.length ? Math.max(...info.videoHeights) : null;
+  const best = (cap: number) => (maxH ? `Best (${Math.min(maxH, cap)}p)` : 'Best available');
+  const groups: OutputChoiceGroup[] = [];
+  if (types.includes('mp4') && qualities.length) {
+    groups.push({
+      label: 'Video (MP4)',
+      choices: qualities.map((q) => ({ key: `mp4:${q}`, label: `MP4 · ${q === 'best' ? best(1080) : q}` })),
+    });
+  }
+  if (types.includes('mp3')) {
+    groups.push({
+      label: 'Audio',
+      choices: [
+        ...AUDIO_BITRATES.map((b) => ({ key: `mp3:${b}`, label: `MP3 · ${b} kbps` })),
+        { key: 'mp3:original', label: 'Original audio (no re-encoding)' },
+      ],
+    });
+  }
+  if (types.includes('original')) {
+    const choices = [{ key: 'original:best', label: `Original · ${best(Infinity)}` }];
+    if (current?.type === 'original' && current.videoQuality !== 'best') {
+      choices.push({ key: outputKey(current), label: `Original · up to ${current.videoQuality}` });
+    }
+    groups.push({ label: 'Original (source, no re-encoding)', choices });
+  }
+  return groups;
+}
+
 const CODEC_NAMES: [RegExp, string][] = [
   [/^avc1|^h264/i, 'H.264'],
   [/^vp0?9/i, 'VP9'],

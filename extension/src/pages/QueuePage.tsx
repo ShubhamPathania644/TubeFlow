@@ -3,6 +3,7 @@ import {
   describeSourceAudio,
   describeSourceVideo,
   estimateSize,
+  outputKey,
   supportedQualities,
   supportedTypes,
   type OutputSettings,
@@ -14,6 +15,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEve
 import { AddMediaBar } from '../components/AddMediaBar.tsx';
 import { ItemProgressBar, progressText } from '../components/ItemProgress.tsx';
 import { mergeOutputs, OutputConfigurator } from '../components/OutputConfigurator.tsx';
+import { OutputPicker } from '../components/OutputPicker.tsx';
 import { StatusPill } from '../components/StatusPill.tsx';
 import { Thumb } from '../components/Thumb.tsx';
 import { Button, Checkbox, EmptyState, IconButton, ProgressBar, useToast } from '../components/ui/index.ts';
@@ -65,6 +67,10 @@ function useCommands() {
       const r = await request({ kind: 'queue:clearFinished' });
       return `Cleared ${plural(r.removed, 'finished item')}`;
     }),
+    setOutput: wrap(async (ids: string[], patch: Partial<OutputSettings>) => {
+      await request({ kind: 'queue:setOutput', ids, output: patch });
+      return null;
+    }),
     open: wrap(async (path: string, reveal: boolean) => {
       const r = await backgroundApi.call({ type: 'openPath', path, reveal });
       if (!r.ok) throw new Error(r.error.message);
@@ -89,6 +95,7 @@ export function QueuePage({
   onImportPlaylist: (url: string) => void;
 }) {
   const cmd = useCommands();
+  const toast = useToast();
   const items = useMemo(() => (batch ? state.items.filter((i) => i.batchId === batch.id) : state.items), [state.items, batch]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
@@ -148,6 +155,29 @@ export function QueuePage({
     retry: idsFor(scope, 'retry'),
     remove: idsFor(sel, 'remove'),
   };
+  // "Format" menu: the selected rows, or else everything in the queue that hasn't been downloaded yet.
+  const bulkTargets = sel.length ? sel.filter(editable) : items.filter((i) => editable(i) && i.status !== 'completed');
+  const bulkLocked = (sel.length ? sel : items).filter((i) => !editable(i)).length;
+  const bulkValue = bulkTargets.length
+    ? bulkTargets.every((i) => outputKey(i.output) === outputKey(bulkTargets[0]!.output)) ? bulkTargets[0]!.output : null
+    : sel.length ? null : state.settings.defaultOutput;
+  const setBulk = async (patch: Partial<OutputSettings>) => {
+    const next = { ...(bulkValue ?? state.settings.defaultOutput), ...patch };
+    try {
+      if (bulkTargets.length) await request({ kind: 'queue:setOutput', ids: bulkTargets.map((i) => i.id), output: patch });
+      // Without a selection this is "for everything", so links added later match too.
+      if (!sel.length) await request({ kind: 'settings:update', patch: { defaultOutput: { ...state.settings.defaultOutput, ...patch } } });
+      const what = describeOutput(next);
+      const parts = [
+        bulkTargets.length ? `${plural(bulkTargets.length, 'item')} set to ${what}` : `New links will download as ${what}`,
+        bulkTargets.length && !sel.length ? 'new links too' : '',
+        bulkLocked ? `${plural(bulkLocked, 'queued or running item')} kept ${bulkLocked === 1 ? 'its' : 'their'} format` : '',
+      ].filter(Boolean);
+      toast(parts.join(' · '), 'info');
+    } catch (e) {
+      toast((e as Error).message, 'bad');
+    }
+  };
   const finished = items.filter((i) => i.status === 'completed' || i.status === 'canceled').length;
   const summary = summarize(items);
   const waiting = state.items.filter((i) => i.status === 'queued').length;
@@ -201,6 +231,17 @@ export function QueuePage({
           <span className="ml-1 text-[12px] text-muted" data-testid="queue-count">
             {sel.length ? `${sel.length} of ${plural(items.length, 'item')} selected` : plural(items.length, 'item')}
           </span>
+          <label className="ml-2 flex items-center gap-1.5 text-[12px] text-muted" onClick={(e) => e.stopPropagation()}>
+            {sel.length ? 'Format for selected' : 'Format for all'}
+            <OutputPicker
+              value={bulkValue}
+              onChange={setBulk}
+              label={sel.length ? 'Format and quality for the selected items' : 'Format and quality for every item in the queue and new links'}
+              placeholder={sel.length && !bulkTargets.length ? 'Locked' : 'Mixed'}
+              className={`w-[184px] ${sel.length && !bulkTargets.length ? 'pointer-events-none opacity-40' : ''}`}
+              testId="bulk-format"
+            />
+          </label>
           {(running > 0 || waiting > 0) && !sel.length && (
             <span className="text-[12px] text-muted" data-testid="activity">· {running} running{waiting ? `, ${waiting} queued` : ''} · up to {state.settings.maxConcurrent} at once</span>
           )}
@@ -293,7 +334,7 @@ function QueueRow({ item, selected, helperConnected, onClick, onToggle, cmd, onR
       data-video-id={item.videoId}
       aria-selected={selected}
       onClick={(e) => onClick(e, item)}
-      className={`group grid cursor-default grid-cols-[16px_96px_minmax(0,1fr)_112px_72px_92px_84px] items-center gap-3 border-b border-line px-5 py-2 animate-fade-in ${selected ? 'bg-accent/[0.09]' : 'hover:bg-fg/[0.025]'}`}
+      className={`group grid cursor-default grid-cols-[16px_96px_minmax(0,1fr)_164px_72px_92px_84px] items-center gap-3 border-b border-line px-5 py-2 animate-fade-in ${selected ? 'bg-accent/[0.09]' : 'hover:bg-fg/[0.025]'}`}
     >
       <Checkbox checked={selected} onClick={(e) => e.stopPropagation()} onChange={() => onToggle(item.id)} aria-label={`Select ${item.title || item.videoId}`} />
       <Thumb src={item.thumbnail} durationSec={item.durationSec} />
@@ -306,7 +347,11 @@ function QueueRow({ item, selected, helperConnected, onClick, onToggle, cmd, onR
         {line && <p data-testid="row-detail" className={`mt-0.5 truncate text-[11.5px] tabular-nums ${line.tone === 'bad' ? 'text-bad' : line.tone === 'ok' ? 'text-ok' : 'text-muted'}`} title={line.text}>{line.text}</p>}
         <ItemProgressBar item={item} className="mt-1.5 max-w-[320px]" />
       </div>
-      <span className="truncate text-[12px] text-muted" data-testid="row-format">{describeOutput(item.output, item.source)}</span>
+      {editable(item) && item.status !== 'completed' && item.status !== 'unavailable' ? (
+        <OutputPicker value={item.output} info={item} onChange={(patch) => cmd.setOutput([item.id], patch)} label={`Format and quality for ${item.title || item.videoId}`} className="w-full" testId="row-format" />
+      ) : (
+        <span className="truncate text-[12px] text-muted" data-testid="row-format">{describeOutput(item.output, item.source)}</span>
+      )}
       <span className="text-right text-[12px] text-muted tabular-nums" title={item.status === 'completed' ? 'File size' : size ? 'Estimated size' : 'Size not reported by the source'}>
         {size ? `${item.status === 'completed' ? '' : '≈ '}${formatBytes(size)}` : '—'}
       </span>
