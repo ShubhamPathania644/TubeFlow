@@ -28,7 +28,9 @@
     "nativeMessaging",
     "storage",
     "tabs",
-    "clipboardRead"
+    "clipboardRead",
+    "activeTab",
+    "scripting"
   ],
   "content_security_policy": {
     "extension_pages": "script-src 'self'; object-src 'none'; img-src 'self' https://i.ytimg.com https://*.ggpht.com data:"

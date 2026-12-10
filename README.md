@@ -158,6 +158,11 @@ is connected (green). The first time you add something, TubeFlow asks you to con
 - *By link:* paste one or more YouTube links into the box at the top of the dashboard (one per line) and press
   Return, or click **Paste**. Several links at once become a *batch* you can track together under **Batches**.
 - *A whole playlist:* paste a playlist link, tick the videos you want, and click **Add N videos**.
+- *Everything on the page:* on a YouTube search (e.g. *Karan Aujla*), a Mix or playlist, or a channel page, the
+  popup shows **On this page** with the number of songs. Click **Add all N**, or **Show all songs** to tick just
+  the ones you want and click **Add N**. On a Mix, switch between the **Playlist** and **Up next** lists. Songs
+  already in the queue are left out, live streams and Shorts are skipped, and scroll the page first to include
+  more results (then click ↻). The songs arrive as one batch named after the search or playlist.
 
 **Choose the output** — select a video in the queue and use the panel on the right
 (select several with ⌘-click or Shift-click to change them together):
@@ -205,6 +210,7 @@ and only lists qualities the video really has. Settings → *Defaults for new it
 | `npm run typecheck` | TypeScript across all packages |
 | `npm run verify:e2e` | Builds, then checks the Native Messaging bridge in Chromium against the real helper (`-- --no-network` skips YouTube, `-- --headed` to watch) |
 | `npm run e2e:ui` | Builds, then drives the dashboard and popup end to end (adds real videos, batches, playlist import, settings, themes, helper loss) |
+| `npm run e2e:page` | Builds, then opens a real YouTube search and Mix and adds their songs from the popup's **On this page** |
 | `npm run e2e:downloads` | Builds, then downloads real videos through the UI: MP4, MP3 with pause/resume, cancel, concurrency, helper killed mid-download, History (files go to a temporary `.e2e-downloads/` folder) |
 
 The e2e run uses a throwaway browser profile and registers the helper inside that profile only.
@@ -235,8 +241,10 @@ docs/            architecture and limitations
 | `storage` | Queue, history and settings |
 | `tabs` | Read the current tab's URL so the popup can offer to add it |
 | `clipboardRead` | The **Paste** button (⌘V always works without it) |
+| `activeTab` + `scripting` | **On this page**: when you click the toolbar icon on a YouTube page, read the list of videos shown there (title, channel, length). Only that tab, only after your click, and nothing is changed on the page |
 
-No host permissions: titles come from YouTube's public oEmbed endpoint, which allows extension requests.
+No host permissions: titles come from YouTube's public oEmbed endpoint, which allows extension requests, and
+**On this page** relies on the click-time `activeTab` grant instead of standing access to youtube.com.
 No `downloads` permission either: the helper writes files itself, and Chrome's Downloads API can only see files
 the browser downloaded, so opening and revealing files also goes through the helper.
 

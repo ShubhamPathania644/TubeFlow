@@ -16,7 +16,8 @@
     "helper:uninstall": "npm run uninstall-host -w desktop-helper --",
     "verify:e2e": "npm run build && node scripts/verify-native-messaging.mjs",
     "e2e:ui": "npm run build && node scripts/e2e-ui.mjs",
-    "e2e:downloads": "npm run build && node scripts/e2e-downloads.mjs"
+    "e2e:downloads": "npm run build && node scripts/e2e-downloads.mjs",
+    "e2e:page": "npm run build && node scripts/e2e-page.mjs"
   },
   "engines": {
     "node": ">=20"
