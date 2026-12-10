@@ -9,6 +9,7 @@ import { useAppState } from '../hooks/useAppState.ts';
 import { useHelperStatus } from '../hooks/useHelperStatus.ts';
 import { toHash, type Route } from '../hooks/useRoute.ts';
 import { useTheme } from '../hooks/useTheme.ts';
+import { PageVideos } from './PageVideos.tsx';
 import { request } from '../services/backgroundApi.ts';
 import { ItemProgressBar, progressText } from '../components/ItemProgress.tsx';
 import { RUNNING_STATUSES, type PersistedState } from '../types/models.ts';
@@ -51,8 +52,13 @@ export function Popup({ initial }: { initial: PersistedState }) {
   const paused = state.items.filter((i) => i.status === 'paused').length;
   const recent = [...state.history].sort((a, b) => b.completedAt - a.completedAt).slice(0, 3);
 
+  const [browserTab, setBrowserTab] = useState<chrome.tabs.Tab | null>(null);
   useEffect(() => {
-    void chrome.tabs.query({ active: true, currentWindow: true }).then(([t]) => {
+    // The tab the popup was opened over (or, for tests, ?tabId=…).
+    const forced = Number(new URLSearchParams(location.search).get('tabId'));
+    const target = forced ? chrome.tabs.get(forced).then((t) => [t]) : chrome.tabs.query({ active: true, currentWindow: true });
+    void target.then(([t]) => {
+      setBrowserTab(t ?? null);
       if (!t?.url) return;
       const parsed = parseMediaUrl(t.url);
       if (parsed.ok) setTab({ title: (t.title ?? '').replace(/^\(\d+\)\s*/, '').replace(/ - YouTube$/, ''), parsed });
@@ -157,6 +163,8 @@ export function Popup({ initial }: { initial: PersistedState }) {
           )}
         </div>
       )}
+
+      <PageVideos tab={browserTab} state={state} gated={gated} onNotice={setNotice} />
 
       <div className="mx-4 flex items-center justify-between border-t border-line py-2.5 text-[12px] text-muted">
         <span data-testid="popup-counts">
