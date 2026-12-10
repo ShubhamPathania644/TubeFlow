@@ -88,7 +88,18 @@ function stableNodePath(): string {
   return opt && existsSync(opt) ? opt : process.execPath;
 }
 const node = stableNodePath();
-writeFileSync(launcher, `#!/bin/sh\nexec "${node}" "${mainJs}" "$@"\n`);
+// If that Node disappears (e.g. Homebrew removes or relinks a versioned node@NN), fall back to any Node 20+
+// in the usual places rather than failing every time Chrome starts the helper.
+const launcherScript = `#!/bin/sh
+for n in "${node}" /opt/homebrew/opt/node/bin/node /opt/homebrew/bin/node /usr/local/opt/node/bin/node /usr/local/bin/node; do
+  if [ -x "$n" ] && "$n" -e 'process.exit(+process.versions.node.split(".")[0] >= 20 ? 0 : 1)' 2>/dev/null; then
+    exec "$n" "${mainJs}" "$@"
+  fi
+done
+echo "TubeFlow helper: no Node.js 20+ found (tried ${node}). Install it with: brew install node" >&2
+exit 127
+`;
+writeFileSync(launcher, launcherScript);
 chmodSync(launcher, 0o755);
 console.log(`Launcher:  ${launcher}`);
 console.log(`  runs:    ${node} ${mainJs}`);
