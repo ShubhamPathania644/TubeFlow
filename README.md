@@ -164,8 +164,14 @@ is connected (green). The first time you add something, TubeFlow asks you to con
   already in the queue are left out, live streams and Shorts are skipped, and scroll the page first to include
   more results (then click ↻). The songs arrive as one batch named after the search or playlist.
 
-**Choose the output** — select a video in the queue and use the panel on the right
-(select several with ⌘-click or Shift-click to change them together):
+**Choose the output**
+
+- *Everything at once:* use **Format for all** above the queue, e.g. *MP4 · 1080p* or *MP3 · 320 kbps*. It changes
+  every video that hasn't been downloaded yet, and links you add later use it too. Videos already queued or
+  downloading keep their format. Select some rows first and the same menu reads **Format for selected** and changes
+  only those.
+- *One video:* use the format menu on its row. It lists only the qualities that video really has.
+- *More detail:* select a video to see the panel on the right, with source quality and size.
 
 | Format | Quality | You get | Best for |
 |---|---|---|---|

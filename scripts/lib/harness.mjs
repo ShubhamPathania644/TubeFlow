@@ -10,6 +10,8 @@ export const DIST = join(ROOT, 'extension', 'dist');
 export const EXTENSION_ID = 'ofmjpjneiaiolchghmakjdemfnkkeooc';
 export const DASHBOARD = `chrome-extension://${EXTENSION_ID}/src/dashboard/index.html`;
 export const POPUP = `chrome-extension://${EXTENSION_ID}/src/popup/index.html`;
+/** Click a queue row on its thumbnail: the middle of a row holds its format menu, which doesn't select the row. */
+export const ROW_SPOT = { position: { x: 90, y: 24 } };
 const INSTALLER = join(ROOT, 'desktop-helper', 'dist', 'install-host.js');
 
 /**

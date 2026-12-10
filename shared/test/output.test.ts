@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { codecName, describeOutput, describeSourceAudio, describeSourceVideo, estimateSize, normalizeOutput, supportedQualities, supportedTypes } from '../src/output.ts';
+import { codecName, DEFAULT_OUTPUT, describeOutput, outputChoices, outputKey, parseOutputKey, describeSourceAudio, describeSourceVideo, estimateSize, normalizeOutput, supportedQualities, supportedTypes } from '../src/output.ts';
 import { extractUrls, parseMediaUrl } from '../src/urls.ts';
 
 describe('supported options', () => {
@@ -70,5 +70,32 @@ describe('source quality', () => {
     expect(describeOutput(o)).toBe('Original audio');
     expect(estimateSize(o, { videoHeights: [360], hasAudio: true, durationSec: 200, sizeEstimates: { audio: 3_382_007 } })).toBe(3_382_007);
     expect(estimateSize(o, { videoHeights: [360], hasAudio: true, durationSec: 200, sizeEstimates: {} })).toBeNull();
+  });
+});
+
+describe('format menu', () => {
+  it('round-trips every key', () => {
+    for (const g of outputChoices()) for (const c of g.choices) expect(outputKey({ ...DEFAULT_OUTPUT, ...parseOutputKey(c.key)! })).toBe(c.key);
+    expect(parseOutputKey('mp3:999')).toBeNull();
+    expect(parseOutputKey('mp4:4k')).toBeNull();
+    expect(parseOutputKey('wav:320')).toBeNull();
+  });
+  it('keys only the fields that matter for the type', () => {
+    expect(outputKey({ type: 'mp3', videoQuality: '720p', audioBitrate: 320 })).toBe('mp3:320');
+    expect(outputKey({ type: 'mp4', videoQuality: '720p', audioBitrate: 320 })).toBe('mp4:720p');
+  });
+  it('lists only what the media offers, with the real best height', () => {
+    const g = outputChoices({ videoHeights: [240, 144], hasAudio: true });
+    expect(g.map((x) => x.choices.map((c) => c.label))).toEqual([
+      ['MP4 · Best (240p)'],
+      ['MP3 · 128 kbps', 'MP3 · 192 kbps', 'MP3 · 256 kbps', 'MP3 · 320 kbps', 'Original audio (no re-encoding)'],
+      ['Original · Best (240p)'],
+    ]);
+    expect(outputChoices({ videoHeights: [2160, 1080], hasAudio: true })[0]!.choices.at(-1)!.label).toBe('MP4 · Best (1080p)');
+    expect(outputChoices({ videoHeights: [], hasAudio: true }).map((x) => x.label)).toEqual(['Audio', 'Original (source, no re-encoding)']);
+  });
+  it('keeps the current choice listed', () => {
+    const g = outputChoices(null, { type: 'original', videoQuality: '720p', audioBitrate: 192 });
+    expect(g.at(-1)!.choices.map((c) => c.key)).toEqual(['original:best', 'original:720p']);
   });
 });
