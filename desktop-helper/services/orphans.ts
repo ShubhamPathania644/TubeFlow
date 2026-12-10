@@ -1,23 +1,29 @@
 /**
  * If the helper is killed abruptly (crash, force quit), its yt-dlp/ffmpeg children keep running and
- * would collide with a resumed job writing the same .part files. We record child PIDs on disk and,
- * at the next start, terminate any recorded process that is still a yt-dlp/ffmpeg we launched.
+ * would collide with a resumed job writing the same .part files. Each helper records its child PIDs in its own
+ * file (children-<helper pid>.json); at start, a helper terminates the recorded processes of helpers that are no
+ * longer running. Helpers that are still running (TubeFlow open in another Chrome profile) are left alone.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 
-const DIR =
-  process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'TubeFlow') : join(homedir(), '.local', 'state', 'tubeflow');
-const FILE = process.env.TUBEFLOW_STATE_DIR ? join(process.env.TUBEFLOW_STATE_DIR, 'children.json') : join(DIR, 'children.json');
+const stateDir = () =>
+  process.env.TUBEFLOW_STATE_DIR ??
+  (process.platform === 'darwin' ? join(homedir(), 'Library', 'Application Support', 'TubeFlow') : join(homedir(), '.local', 'state', 'tubeflow'));
+const ownFile = () => join(stateDir(), `children-${process.pid}.json`);
 
 const pids = new Set<number>();
 
 function save() {
   try {
-    mkdirSync(join(FILE, '..'), { recursive: true });
-    writeFileSync(FILE, JSON.stringify([...pids]));
+    if (!pids.size) {
+      rmSync(ownFile(), { force: true });
+      return;
+    }
+    mkdirSync(stateDir(), { recursive: true });
+    writeFileSync(ownFile(), JSON.stringify([...pids]));
   } catch {
     /* best effort */
   }
@@ -32,13 +38,42 @@ export function forgetChild(pid: number) {
   if (pids.delete(pid)) save();
 }
 
-/** Returns the PIDs that were terminated. */
-export function reapOrphans(): number[] {
-  let recorded: number[] = [];
+const isAlive = (pid: number) => {
   try {
-    recorded = JSON.parse(readFileSync(FILE, 'utf8')) as number[];
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return (e as NodeJS.ErrnoException).code === 'EPERM';
+  }
+};
+
+/** Child lists left by helpers that are gone. `children.json` is the single shared list older versions wrote. */
+function orphanLists(): string[] {
+  let names: string[];
+  try {
+    names = readdirSync(stateDir());
   } catch {
     return [];
+  }
+  return names
+    .filter((n) => {
+      if (n === 'children.json') return true;
+      const owner = /^children-(\d+)\.json$/.exec(n)?.[1];
+      return owner !== undefined && Number(owner) !== process.pid && !isAlive(Number(owner));
+    })
+    .map((n) => join(stateDir(), n));
+}
+
+/** Returns the PIDs that were terminated. */
+export function reapOrphans(): number[] {
+  const lists = orphanLists();
+  const recorded: number[] = [];
+  for (const f of lists) {
+    try {
+      recorded.push(...(JSON.parse(readFileSync(f, 'utf8')) as number[]));
+    } catch {
+      /* unreadable: nothing to do */
+    }
   }
   const killed: number[] = [];
   for (const pid of recorded) {
@@ -64,14 +99,6 @@ export function reapOrphans(): number[] {
   }
   // Wait for them to actually exit so a resumed job never shares .part files with a dying process.
   const deadline = Date.now() + 2000;
-  const isAlive = (pid: number) => {
-    try {
-      process.kill(pid, 0);
-      return true;
-    } catch {
-      return false;
-    }
-  };
   while (killed.some(isAlive) && Date.now() < deadline) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
   for (const pid of killed.filter(isAlive)) {
     try {
@@ -84,6 +111,6 @@ export function reapOrphans(): number[] {
       }
     }
   }
-  save(); // rewrite with the (empty) current set
+  for (const f of lists) rmSync(f, { force: true });
   return killed;
 }

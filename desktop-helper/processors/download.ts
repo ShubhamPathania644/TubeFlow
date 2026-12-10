@@ -43,6 +43,14 @@ export function formatArgs(o: OutputSettings): string[] {
   }
 }
 
+/**
+ * Save the video's thumbnail as media.jpg for cover art (see cover.ts). Not for Original video: WebM can't
+ * hold a cover. A thumbnail that fails to download is only a warning in yt-dlp, never a failed download.
+ */
+export function thumbnailArgs(o: OutputSettings): string[] {
+  return o.type === 'original' ? [] : ['--write-thumbnail', '--convert-thumbnails', 'jpg'];
+}
+
 const n = (s: string | undefined): number | null => {
   if (!s || s === 'NA' || s === 'None') return null;
   const v = Number(s);
@@ -160,6 +168,7 @@ export async function download(url: string, output: OutputSettings, workDir: str
     '--progress-template',
     'download:TFPROG %(progress.status)s|%(progress.downloaded_bytes)s|%(progress.total_bytes)s|%(progress.total_bytes_estimate)s|%(progress.speed)s|%(progress.eta)s|%(info.format_id)s',
     ...formatArgs(output),
+    ...thumbnailArgs(output),
     // For automated tests only: throttle so pause/resume can be exercised deterministically.
     ...(process.env.TUBEFLOW_TEST_RATE_LIMIT ? ['--limit-rate', process.env.TUBEFLOW_TEST_RATE_LIMIT] : []),
     '-o',

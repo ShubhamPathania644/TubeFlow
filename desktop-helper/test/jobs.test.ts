@@ -18,8 +18,11 @@ const HOT = 'https://www.youtube.com/watch?v=rwfbfF4juME'; // loudly mastered: d
 const root = realpathSync(mkdtempSync(join(tmpdir(), 'tubeflow-jobs-')));
 const stateDir = join(root, 'state');
 const env = (extra: Record<string, string> = {}) => ({ TUBEFLOW_EXTRA_ROOT: root, TUBEFLOW_STATE_DIR: stateDir, ...extra });
-const ffprobe = (f: string) =>
-  JSON.parse(execFileSync('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,height,bit_rate:format_tags=title', '-of', 'json', f], { encoding: 'utf8' }));
+/** Media streams in `streams`, the embedded thumbnail (if any) in `cover`. */
+const ffprobe = (f: string) => {
+  const p = JSON.parse(execFileSync('/opt/homebrew/bin/ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_name,codec_type,height,width,bit_rate:stream_disposition=attached_pic:format_tags=title', '-of', 'json', f], { encoding: 'utf8' }));
+  return { ...p, streams: p.streams.filter((s: any) => !s.disposition.attached_pic), cover: p.streams.find((s: any) => s.disposition.attached_pic) ?? null };
+};
 
 let hosts: HostClient[] = [];
 const host = (extra?: Record<string, string>) => {
@@ -71,6 +74,7 @@ describe.runIf(NET)('real jobs', () => {
     expect(progress.every((v, i) => i === 0 || v >= progress[i - 1])).toBe(true);
     const probe = ffprobe(done.path);
     expect(probe.streams.map((s: any) => s.codec_name).sort()).toEqual(['aac', 'h264']);
+    expect(probe.cover).toMatchObject({ codec_name: 'mjpeg' }); // the video's thumbnail, as cover art
     expect(done.sizeBytes).toBe(statSync(done.path).size);
     expect(existsSync(join(out, '.tubeflow-partial'))).toBe(false); // cleaned up
 
@@ -92,6 +96,8 @@ describe.runIf(NET)('real jobs', () => {
     expect(p.streams).toHaveLength(1);
     expect(p.streams[0]).toMatchObject({ codec_name: 'mp3', bit_rate: '320000' });
     expect(p.format.tags.title).toBe('Me at the zoo');
+    expect(p.cover).toMatchObject({ codec_name: 'mjpeg' });
+    expect(p.cover.width).toBeGreaterThan(100);
   }, 240_000);
 
   it('keeps MP3s below full scale when the source audio peaks above it (no clipping crackle)', async () => {
@@ -118,6 +124,7 @@ describe.runIf(NET)('real jobs', () => {
     const codec = p.streams[0].codec_name;
     expect(['opus', 'aac']).toContain(codec);
     expect(done.fileName).toBe(codec === 'opus' ? 'Zoo original.opus' : 'Zoo original.m4a');
+    expect(p.cover).toMatchObject({ codec_name: 'mjpeg' });
   }, 240_000);
 
   it('pauses mid-download and resumes from the partial file', async () => {
