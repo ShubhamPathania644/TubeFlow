@@ -18,7 +18,7 @@ const GUIDANCE: Record<HelperProblem, string> = {
 };
 
 /** One command that installs the tools, builds TubeFlow and registers the helper (see install.sh). */
-export const INSTALL_COMMAND = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ShubhamPathania644/TubeFlow/main/install.sh)"';
+export const INSTALL_COMMAND = '/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/TheShubhamPathania/TubeFlow/main/install.sh)"';
 
 /** The setup command with a Copy button and what happens next. */
 export function InstallCommand() {

@@ -1,7 +1,7 @@
 #!/bin/bash
 # TubeFlow one-step installer (macOS). Also updates an existing install: just run it again.
 #
-#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ShubhamPathania644/TubeFlow/main/install.sh)"
+#   /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/TheShubhamPathania/TubeFlow/main/install.sh)"
 #
 # What it does, in order:
 #   1. Installs Homebrew if missing (asks for your password), then only the tools that are missing:
@@ -15,7 +15,7 @@
 #   TUBEFLOW_BROWSER=all      also register the helper for Chromium, Brave, Edge (default: chrome)
 set -euo pipefail
 
-REPO="${TUBEFLOW_REPO:-https://github.com/ShubhamPathania644/TubeFlow.git}"
+REPO="${TUBEFLOW_REPO:-https://github.com/TheShubhamPathania/TubeFlow.git}"
 DIR="${TUBEFLOW_DIR:-$HOME/TubeFlow}"
 BROWSER="${TUBEFLOW_BROWSER:-chrome}"
 

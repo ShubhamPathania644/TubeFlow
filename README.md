@@ -72,7 +72,7 @@ but not paused.
 **1. Run one command.** Open **Terminal** (⌘-Space, type "Terminal"), paste this and press Return:
 
 ```sh
-/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/ShubhamPathania644/TubeFlow/main/install.sh)"
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/TheShubhamPathania/TubeFlow/main/install.sh)"
 ```
 
 It installs whatever is missing (Homebrew, git, Node.js, yt-dlp, FFmpeg, Deno; tools you already have are left
@@ -130,7 +130,7 @@ link versioned Node automatically).
 
 ```sh
 cd ~
-git clone https://github.com/ShubhamPathania644/TubeFlow.git
+git clone https://github.com/TheShubhamPathania/TubeFlow.git
 cd TubeFlow
 npm install
 npm run build
